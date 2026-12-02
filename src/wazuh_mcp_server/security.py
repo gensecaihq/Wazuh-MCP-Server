@@ -380,6 +380,44 @@ def validate_iso27001_control(value: Any, required: bool = False, param_name: st
     return control
 
 
+VULNERABILITY_GROUPINGS = ("cve", "package", "agent")
+
+
+def validate_vulnerability_group_by(value: Any, param_name: str = "group_by") -> Optional[str]:
+    """Validate the optional aggregation key of the vulnerability tools."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or value.strip().lower() not in VULNERABILITY_GROUPINGS:
+        raise ToolValidationError(
+            param_name, f"invalid value '{value}'", f"Use one of: {', '.join(VULNERABILITY_GROUPINGS)}"
+        )
+    return value.strip().lower()
+
+
+def validate_cvss_score(value: Any, param_name: str = "min_score") -> Optional[float]:
+    """Validate an optional CVSS base score (0-10)."""
+    if value is None or value == "":
+        return None
+    try:
+        score = float("nan") if isinstance(value, bool) else float(value)
+    except (ValueError, TypeError, OverflowError):
+        score = float("nan")
+    if not 0 <= score <= 10:  # also rejects NaN and infinity, which are not valid JSON
+        raise ToolValidationError(param_name, f"invalid value '{value}'", "Use a CVSS base score from 0 to 10")
+    return score
+
+
+def validate_package_name(value: Any, param_name: str = "package_name") -> Optional[str]:
+    """Validate an optional package name, matched exactly (Windows names may contain spaces)."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > 256 or not value.isprintable():
+        raise ToolValidationError(
+            param_name, "must be a package name of at most 256 printable characters", "Provide e.g. 'openssl'"
+        )
+    return value.strip()
+
+
 def validate_query(value: Any, required: bool = True, param_name: str = "query") -> str:
     """Validate search query parameter."""
     if value is None or str(value).strip() == "":

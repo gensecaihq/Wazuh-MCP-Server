@@ -466,12 +466,145 @@ class WazuhIndexerClient:
         hits = result.get("hits", {}).get("hits", [])
         return (hits[0].get("_source") or {}) if hits else None
 
+    @staticmethod
+    def _vulnerability_query(
+        agent_id: Optional[str] = None,
+        severity: Optional[str] = None,
+        cve_id: Optional[str] = None,
+        package_name: Optional[str] = None,
+        min_score: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Query for wazuh-states-vulnerabilities-*; match_all when no filter is given."""
+        must_clauses: List[Dict[str, Any]] = []
+
+        if agent_id:
+            must_clauses.append({"term": {"agent.id": agent_id}})
+
+        if severity:
+            # Normalize severity to match indexer format (keyword exact match)
+            must_clauses.append({"term": {"vulnerability.severity": severity.capitalize()}})
+
+        if cve_id:
+            # CVE ids in the index are upper-case (CVE-2021-44228). A term query is exact and
+            # case-sensitive, so normalize the input or "cve-2021-44228" silently matches nothing.
+            must_clauses.append({"term": {"vulnerability.id": str(cve_id).upper()}})
+
+        if package_name:
+            must_clauses.append({"term": {"package.name": package_name}})
+
+        if min_score is not None:
+            must_clauses.append({"range": {"vulnerability.score.base": {"gte": min_score}}})
+
+        return {"bool": {"must": must_clauses}} if must_clauses else {"match_all": {}}
+
+    async def aggregate_vulnerabilities(
+        self,
+        group_by: str,
+        limit: int = 50,
+        agent_id: Optional[str] = None,
+        severity: Optional[str] = None,
+        package_name: Optional[str] = None,
+        min_score: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Group vulnerabilities by CVE, package or agent (size=0, no document paging).
+
+        Every matching record is counted. CVE and package groups are ordered by affected
+        agents, agent groups by findings. Distinct counts are OpenSearch cardinality values,
+        which are approximate for large sets.
+        """
+        fields = {"cve": "vulnerability.id", "package": "package.name", "agent": "agent.id"}
+        if group_by not in fields:
+            raise ValueError(f"Invalid group_by {group_by!r}: expected one of {', '.join(fields)}")
+
+        sub_aggs: Dict[str, Any] = {"max_score": {"max": {"field": "vulnerability.score.base"}}}
+        if group_by != "agent":
+            # Kept for every candidate group: a lower threshold bounds Indexer memory
+            sub_aggs["agents"] = {"cardinality": {"field": "agent.id", "precision_threshold": 1000}}
+        if group_by != "cve":
+            sub_aggs["cves"] = {"cardinality": {"field": "vulnerability.id", "precision_threshold": 1000}}
+        if group_by != "package":
+            sub_aggs["packages"] = {"terms": {"field": "package.name", "size": 3}}
+        if group_by == "cve":
+            sub_aggs["severity"] = {"terms": {"field": "vulnerability.severity", "size": 1}}
+        if group_by == "agent":
+            sub_aggs["name"] = {"terms": {"field": "agent.name", "size": 1}}
+
+        terms: Dict[str, Any] = {"field": fields[group_by], "size": limit}
+        # Each shard nominates only its own top terms, so a group spread evenly over shards (or
+        # CCS clusters) could be missed with the default of about 1.5 * size.
+        terms["shard_size"] = 5000
+        if group_by != "agent":
+            terms["order"] = [{"agents": "desc"}, {"_count": "desc"}]
+
+        body = {
+            "size": 0,
+            "track_total_hits": True,
+            "query": self._vulnerability_query(
+                agent_id=agent_id, severity=severity, package_name=package_name, min_score=min_score
+            ),
+            "aggs": {
+                "groups": {"terms": terms, "aggs": sub_aggs},
+                "total_groups": {"cardinality": {"field": fields[group_by]}},
+                "total_agents": {"cardinality": {"field": "agent.id"}},
+            },
+        }
+        await self._ensure_initialized()
+        if self._circuit_breaker is not None:
+            resp = await self._circuit_breaker._call(self._execute_body, VULNERABILITY_INDEX, body)
+        else:
+            resp = await self._execute_body(VULNERABILITY_INDEX, body)
+
+        def _keys(bucket: Dict[str, Any], agg: str) -> List[Any]:
+            return [b.get("key") for b in (bucket.get(agg) or {}).get("buckets", [])]
+
+        def _row(bucket: Dict[str, Any]) -> Dict[str, Any]:
+            row: Dict[str, Any] = {}
+            if group_by == "agent":
+                row["agent"] = {"id": bucket.get("key"), "name": next(iter(_keys(bucket, "name")), None)}
+            else:
+                row[group_by] = bucket.get("key")
+            if group_by == "cve":
+                row["severity"] = next(iter(_keys(bucket, "severity")), None)
+            row["findings"] = bucket.get("doc_count", 0)
+            if "agents" in sub_aggs:
+                row["affected_agents"] = (bucket.get("agents") or {}).get("value", 0)
+            if "cves" in sub_aggs:
+                row["unique_cves"] = (bucket.get("cves") or {}).get("value", 0)
+            row["max_score"] = (bucket.get("max_score") or {}).get("value")
+            if "packages" in sub_aggs:
+                row["top_packages"] = _keys(bucket, "packages")
+            return row
+
+        aggs = resp.get("aggregations") or {}
+        buckets = (aggs.get("groups") or {}).get("buckets", [])
+        # The distinct count is an estimate; never report fewer groups than are returned
+        total_groups = max((aggs.get("total_groups") or {}).get("value", 0), len(buckets))
+        result: Dict[str, Any] = {
+            "data": {
+                "group_by": group_by,
+                "total_findings": self._total_hits(resp.get("hits", {})),
+                "affected_agents": (aggs.get("total_agents") or {}).get("value", 0),
+                "total_groups": total_groups,
+                "groups": [_row(b) for b in buckets],
+            }
+        }
+        # sum_other_doc_count catches omitted groups the estimate misses
+        omitted = (aggs.get("groups") or {}).get("sum_other_doc_count", 0) > 0
+        if omitted or total_groups > len(buckets):
+            result["_warning"] = (
+                f"Showing {len(buckets)} of about {total_groups} groups. "
+                "Increase limit or use more specific filters for the rest."
+            )
+        return result
+
     async def get_vulnerabilities(
         self,
         agent_id: Optional[str] = None,
         severity: Optional[str] = None,
         cve_id: Optional[str] = None,
         limit: int = 100,
+        package_name: Optional[str] = None,
+        min_score: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Get vulnerabilities from the Wazuh Indexer.
@@ -481,32 +614,13 @@ class WazuhIndexerClient:
             severity: Filter by severity (Critical, High, Medium, Low)
             cve_id: Filter by specific CVE ID
             limit: Maximum number of results
+            package_name: Filter by exact package name
+            min_score: Minimum CVSS base score
 
         Returns:
             Vulnerability data matching the criteria
         """
-        # Build query
-        must_clauses = []
-
-        if agent_id:
-            must_clauses.append({"term": {"agent.id": agent_id}})
-
-        if severity:
-            # Normalize severity to match indexer format (keyword exact match)
-            severity_normalized = severity.capitalize()
-            must_clauses.append({"term": {"vulnerability.severity": severity_normalized}})
-
-        if cve_id:
-            # CVE ids in the index are upper-case (CVE-2021-44228). A term query is exact and
-            # case-sensitive, so normalize the input or "cve-2021-44228" silently matches nothing.
-            must_clauses.append({"term": {"vulnerability.id": str(cve_id).upper()}})
-
-        # Build the query
-        if must_clauses:
-            query = {"bool": {"must": must_clauses}}
-        else:
-            query = {"match_all": {}}
-
+        query = self._vulnerability_query(agent_id, severity, cve_id, package_name, min_score)
         result = await self._search(VULNERABILITY_INDEX, query, size=limit)
 
         # Transform to standard format
@@ -548,18 +662,6 @@ class WazuhIndexerClient:
                 "failed_items": [],
             }
         }
-
-    async def get_critical_vulnerabilities(self, limit: int = 50) -> Dict[str, Any]:
-        """
-        Get critical severity vulnerabilities.
-
-        Args:
-            limit: Maximum number of results
-
-        Returns:
-            Critical vulnerability data
-        """
-        return await self.get_vulnerabilities(severity="Critical", limit=limit)
 
     async def get_vulnerability_summary(
         self, agent_id: Optional[str] = None, detected_since: Optional[str] = None

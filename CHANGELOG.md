@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **API docs are off by default in production.** `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json` return `404` when `ENVIRONMENT=production` unless `API_DOCS_ENABLED=true` (a strict boolean; an empty value means the default), and the OAuth metadata then omits `service_documentation` and `resource_documentation`. Development is unchanged.
 
+### Added
+- **Aggregated vulnerability results** (#155): `get_wazuh_vulnerabilities` and `get_wazuh_critical_vulnerabilities` take `group_by` (`cve`, `package`, `agent`), which counts every matching finding in the Indexer instead of returning up to 500 records, and the filters `min_score` and `package_name`. `get_wazuh_critical_vulnerabilities` also takes `agent_id`.
+
+### Fixed
+- **`search_security_events` with `query="*"`** (#153) returned nothing; it now matches every event, so only the structured filters apply.
+- **`get_wazuh_cluster_nodes` and `get_wazuh_cluster_health` on a standalone Manager** (#154) failed with HTTP 400; they now report `"cluster": "disabled"` with the Manager's name and version. An enabled cluster that is down is still an error.
+- **Manager errors right after a token refresh** were handled differently from others: a 4xx did not count as a live response for the circuit breaker, and 429/5xx were not retried.
+
 ## [5.0.0] - 2026-09-24
 
 Security and correctness release. Several defaults change and can stop an existing 4.x deployment from working until you act: the Manager certificate is verified, OAuth requires sign-in, write tools need `confirm=true` in production, bearer tokens must be re-minted once, and startup refuses invalid settings. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-500) before upgrading.

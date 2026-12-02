@@ -261,6 +261,7 @@ Searches alerts in a time window with a free-text query and optional structured 
 | `NOT windows` | Exclude the term; `NOT` is translated to `-` |
 | `"invalid user"` | Exact phrase. Words inside quotes are not treated as operators |
 | `auth*` | Prefix match (trailing wildcard only) |
+| `*` | Every event in the time window; only the structured filters apply |
 
 Not supported: leading wildcards (a leading `*` or `?` is stripped), regular expressions, and `field:value` syntax. Use the structured parameters (`rule_id`, `agent_id`, `level`, `srcip`, `dstip`) for field filters. Malformed query syntax does not raise an error.
 
