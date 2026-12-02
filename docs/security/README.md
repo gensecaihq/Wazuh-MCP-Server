@@ -2,7 +2,7 @@
 
 How Wazuh MCP Server authenticates clients, limits what they can do, and protects the Wazuh
 deployment behind it, plus the settings to review before running it in production. Applies to
-version 5.1.0 and the current `main` branch (see [CHANGELOG.md](../../CHANGELOG.md) for
+version 5.1.1 and the current `main` branch (see [CHANGELOG.md](../../CHANGELOG.md) for
 changes since).
 
 To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
@@ -311,6 +311,7 @@ specification):
 |---|---|---|
 | Read tools | `agent:read`, `sca:read`, `syscheck:read`, `syscollector:read` | `agent:id` |
 | | `cluster:read` | `node:id` |
+| | `cluster:status` (cluster tools on a standalone Manager) | `*:*` |
 | | `manager:read` | `*:*` |
 | | `rules:read` | `rule:file` |
 | | `group:read` (agent configuration lookup) | `group:id` |

@@ -231,6 +231,9 @@ Disables a local user account on an agent with the `disable-account` active resp
 #### Notes
 
 - Reverse with [`wazuh_enable_user`](#wazuh_enable_user); check with [`wazuh_check_user_status`](#wazuh_check_user_status).
+- `root` is refused: the agent script ignores it on every Wazuh version.
+- Agents from 4.14.9 ignore usernames containing `@`. For such a name the server reads the agent's version (`agent:read`) and refuses on 4.14.9 and later. If the version cannot be read, the command is sent and the result carries a `_warning`.
+- macOS agents support `disable-account` from 4.14.10.
 
 #### Example
 

@@ -8,7 +8,7 @@
 | 4.3.x   | Security fixes only |
 | < 4.3   | No        |
 
-The current release is 5.1.0. Fixes made after it are listed under "Unreleased" in
+The current release is 5.1.1. Fixes made after it are listed under "Unreleased" in
 [CHANGELOG.md](CHANGELOG.md) until the next release.
 
 ## Reporting a Vulnerability

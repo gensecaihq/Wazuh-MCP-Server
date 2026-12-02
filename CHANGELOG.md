@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.1] - 2026-12-02
+
+Wazuh 4.14.11 support. No configuration changes.
+
+### Added
+- **Wazuh 4.14.11 support.** The endpoints, parameters and RBAC actions the server uses were compared with the API specification of every release from 4.8.0 to 4.14.11; `WAZUH_COMPATIBILITY.md` lists the differences between versions. `tools/check_wazuh_api.py` and a weekly workflow check new 4.x releases.
+
+### Fixed
+- **`wazuh_disable_user` no longer reports "dispatched" for usernames the agent ignores**: `root` (every version), and names containing `@` on agents from 4.14.9. Such names still work on older agents.
+- The compatibility and least-privilege docs now list `GET /cluster/status` (`cluster:status`) and `GET /manager/info`, used by the cluster tools since 5.1.0.
+
 ## [5.1.0] - 2026-12-02
 
 Fixes for event search and standalone Managers, aggregated vulnerability results, and access limits for the operational endpoints. One default changes: the API docs are off in production. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-510) before upgrading.

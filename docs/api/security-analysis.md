@@ -316,7 +316,7 @@ Security Report:
     "time_range": "24h",
     "sections": {
       "agents": {"total": 3, "active": 2, "disconnected": 1},
-      "manager": {"version": "4.14.1", "hostname": "wazuh-manager", "type": null},
+      "manager": {"version": "4.14.11", "hostname": "wazuh-manager", "type": null},
       "alerts": {"total": 4231, "sampled": 3, "truncated": true, "by_severity": {"low": 1, "high": 1, "medium": 1}, "time_range": "24h"},
       "vulnerabilities": {
         "total_vulnerabilities": 639,

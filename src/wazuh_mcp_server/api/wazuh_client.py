@@ -1,4 +1,4 @@
-"""Wazuh API client optimized for Wazuh 4.8.0 to 4.14.7 compatibility with latest features."""
+"""Wazuh API client optimized for Wazuh 4.8.0 to 4.14.11 compatibility with latest features."""
 
 import asyncio
 import ipaddress
@@ -2615,6 +2615,9 @@ class WazuhClient:
         if not agent_id:
             raise ValueError("agent_id is required for disable_user")
         username = self._sanitize_ar_argument(username, "username")
+        if username == "root":
+            raise ValueError("The disable-account script refuses root on every Wazuh version; nothing was dispatched.")
+        warning = await self._check_username_for_agent(agent_id, username)
         # The stock disable-account script reads the target user from
         # alert.data.dstuser and ignores extra_args; pass it there (and keep it in
         # arguments for custom scripts that expect a positional username).
@@ -2624,7 +2627,39 @@ class WazuhClient:
             "arguments": [username],
             "alert": {"data": {"dstuser": username}},
         }
-        return await self.execute_active_response(data)
+        result = await self.execute_active_response(data)
+        if warning:
+            result["_warning"] = warning
+        return result
+
+    async def _check_username_for_agent(self, agent_id: str, username: str) -> Optional[str]:
+        """Refuse a username the agent's disable-account script would silently ignore.
+
+        Agents from 4.14.9 accept only letters, digits and . _ - $ (wazuh/wazuh#38651); older ones
+        also take "@". Wazuh reports the command as delivered either way. Returns a warning when
+        the agent's version is unknown, so a failed lookup doesn't block a response.
+        """
+        if "@" not in username:
+            return None
+        version = None
+        try:
+            result = await self._request("GET", "/agents", params={"agents_list": agent_id, "select": "id,version"})
+            items = result.get("data", {}).get("affected_items") or [{}]
+            match = re.search(r"v?(\d+)\.(\d+)\.(\d+)", str(items[0].get("version") or ""))
+            version = tuple(int(part) for part in match.groups()) if match else None
+        except Exception as e:
+            logger.warning(f"Could not read the version of agent {agent_id}: {e}")
+        if version is None:
+            return (
+                "The agent's version is unknown. Agents from 4.14.9 ignore usernames containing '@'; "
+                "verify on the host that the account was disabled."
+            )
+        if version >= (4, 14, 9):
+            raise ValueError(
+                f"Agent {agent_id} runs Wazuh {'.'.join(map(str, version))}, whose disable-account script ignores "
+                "usernames containing '@' (4.14.9 and later). Nothing was dispatched."
+            )
+        return None
 
     async def quarantine_file(self, agent_id: str, file_path: str) -> Dict[str, Any]:
         """Quarantine file on agent via active response."""
