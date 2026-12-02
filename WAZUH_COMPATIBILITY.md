@@ -37,7 +37,7 @@ What has been checked:
 | 4.14.7 | Agents validate active-response IPs and usernames | `wazuh_disable_user` already refuses a leading `-`, and refuses `root` (ignored by the script on every version) |
 | 4.14.7 – 4.14.8 | `netsh` and `route-null` fail on Windows agents | Wazuh bug, fixed in 4.14.9. The block tools send `firewall-drop` and `host-deny`, which are not Windows scripts |
 | 4.14.9 | `disable-account` ignores usernames containing `@`, and no longer reports success when the account was not disabled | `wazuh_disable_user` refuses such names for agents from 4.14.9 |
-| 4.14.10 | `disable-account` supports macOS; a full vulnerability re-scan skips disconnected agents | Findings of disconnected agents may be out of date |
+| 4.14.10 | `disable-account` supports macOS; a full vulnerability re-scan covers only connected agents and those the Manager's start disconnected | Findings of other disconnected agents may be out of date |
 | 4.14.11 | Firewall scripts no longer ignore failed commands; the snort decoder no longer truncates `srcip` or keeps the port in `dstip` | Snort alerts indexed by earlier versions may not match `srcip`/`dstip` filters |
 
 ## Where data comes from
@@ -47,7 +47,7 @@ What has been checked:
 | Manager REST API (default port 55000) | `WAZUH_HOST`, `WAZUH_PORT`, `WAZUH_USER`, `WAZUH_PASS` | Agents, syscollector (processes, ports), FIM (syscheck), SCA, rules, manager logs and statistics, cluster, active response, restarts |
 | Wazuh Indexer (default port 9200) | `WAZUH_INDEXER_HOST`, `WAZUH_INDEXER_PORT`, `WAZUH_INDEXER_USER`, `WAZUH_INDEXER_PASS` | Alerts (`wazuh-alerts-*`) and vulnerability state (`wazuh-states-vulnerabilities-*`) |
 
-The Manager API has no alerts or vulnerability endpoints in 4.13 and 4.14 (none in the specs),
+The Manager API has no alerts or vulnerability endpoints in any release from 4.8.0 to 4.14.11,
 so alert search, alert aggregation, vulnerability tools and the alert-backed parts of the
 compliance and ISO 27001 tools need the Indexer. Without `WAZUH_INDEXER_HOST` those tools
 return an "Indexer not configured" error instead of empty results.
@@ -96,7 +96,7 @@ will fail.
 
 ### Active response request body
 
-The 4.14 `ActiveResponseBody` schema accepts `command`, `arguments` and `alert.data`; target
+The `ActiveResponseBody` schema (4.8.0 to 4.14.11) accepts `command`, `arguments` and `alert.data`; target
 agents go in the `agents_list` query parameter. The server builds the request that way and
 strips a `custom` key from the body if a caller supplies one. Commands
 dispatched through the API run as `!`-prefixed scripts; the agent ignores the configured

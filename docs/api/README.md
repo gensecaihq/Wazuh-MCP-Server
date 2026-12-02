@@ -4,6 +4,8 @@ Reference for the MCP tools exposed by Wazuh MCP Server 5.1.1. The server regist
 
 Every parameter, type, default and limit on these pages is taken from the server's `tools/list` output and the handler code in `src/wazuh_mcp_server/server.py`. Example outputs were produced by running the real handlers against stubbed Wazuh Manager and Indexer responses.
 
+Supported Wazuh versions: 4.8.0 – 4.14.11. Where a tool behaves differently between versions, its page says so; [Wazuh Compatibility](../../WAZUH_COMPATIBILITY.md) lists them all.
+
 ## Pages
 
 | Page | Toolset(s) | Tools |

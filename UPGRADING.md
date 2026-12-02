@@ -1,5 +1,11 @@
 # Upgrading
 
+## Upgrading to 5.1.1
+
+Supports Wazuh 4.8.0 – 4.14.11 ([details](WAZUH_COMPATIBILITY.md)). No configuration changes.
+
+`wazuh_disable_user` now refuses `root`, and refuses names containing `@` on agents from 4.14.9. Those agents ignored such commands while the tool reported them as dispatched. If the agent's version cannot be read, a name with `@` is still sent and the result carries a `_warning`; verify on the host that the account was disabled. On a standalone Manager the cluster tools need the `cluster:status` permission (since 5.1.0).
+
 ## Upgrading to 5.1.0
 
 ### API docs are off in production

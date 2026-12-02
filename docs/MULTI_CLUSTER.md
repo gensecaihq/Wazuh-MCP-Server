@@ -15,6 +15,8 @@ The server reads `WAZUH_CLUSTERS_FILE` (default `./config/clusters.json`, relati
 
 `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS` are still required in multi-cluster mode (startup fails without them), because the environment cluster is always loaded as `default`. The id `default` is therefore reserved and cannot be used in the file.
 
+Clusters may run different Wazuh versions, as long as each is in the supported range, 4.8.0 – 4.14.11 (see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md)).
+
 Connections are opened lazily on first use, so an unreachable cluster does not prevent startup; tools targeting it return the connection error.
 
 ## Configuration

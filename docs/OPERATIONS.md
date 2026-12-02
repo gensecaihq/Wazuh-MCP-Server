@@ -160,6 +160,10 @@ The principal is `env-<hash>` for `MCP_API_KEY`, the entry's `id` for `API_KEYS`
 
 ## Maintenance
 
+### Upgrading Wazuh
+
+Before upgrading the Manager, Indexer or agents, check that the target version is in the supported range (4.8.0 – 4.14.11) and read [Differences between versions](../WAZUH_COMPATIBILITY.md#differences-between-versions). Wazuh 5.x is not supported. Afterwards, run `validate_wazuh_connection` (Manager only) and check `wazuh_indexer` in `/ready`. `/ready` covers only the `default` cluster; for others, run a tool that reads alerts with their `cluster_id`.
+
 ### Updating
 
 ```bash
