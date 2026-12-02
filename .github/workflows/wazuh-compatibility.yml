@@ -1,0 +1,32 @@
+name: Wazuh Compatibility
+
+# Fails when a new Wazuh 4.x release changes an API endpoint this server calls, or is newer
+# than the range in WAZUH_COMPATIBILITY.md. Not run on pull requests: it depends on upstream.
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # Weekly on Monday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api-specification:
+    name: Wazuh API specification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+
+    - name: Compare with the published specifications
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        pip install pyyaml
+        python tools/check_wazuh_api.py --all

@@ -6,18 +6,37 @@ Which Wazuh versions this server works with, which Wazuh APIs it calls, and what
 
 | Wazuh version | Status |
 |---|---|
-| 4.8.0 – 4.14.7 | Supported. The Wazuh Indexer is required for alert, vulnerability and alert-backed compliance tools. |
+| 4.8.0 – 4.14.11 | Supported. The Wazuh Indexer is required for alert, vulnerability and alert-backed compliance tools. |
+| 5.x | Not supported. |
 | 4.0 – 4.7 | Not supported. Vulnerability data lives in the Manager API on these versions, and this server only reads it from the Indexer. |
 | < 4.0 | Not supported. |
 
 What has been checked:
 
-- Every Manager API endpoint the server calls (listed below) is present in the published Wazuh
-  API specifications for **4.13.0, 4.14.0, 4.14.1 and 4.14.7**, with the same RBAC actions.
-- Active-response behavior (delivery semantics, per-command timeout handling) was checked
-  against the Wazuh 4.14 source.
-- Versions 4.8 – 4.12 are in the supported range but were not re-checked against their API
-  specifications for this document.
+- Every Manager API endpoint the server calls (listed below), the query parameters it sends and
+  the RBAC actions were compared with the published API specification of **every release from
+  4.8.0 to 4.14.11**. They are the same in all of them, except that `PUT /manager/restart`
+  answers 202 instead of 200 from 4.14.0; both are handled. `tools/check_wazuh_api.py` repeats
+  the comparison, and a weekly workflow runs it against new 4.x releases.
+- The index mappings of the fields the server queries: `wazuh-states-vulnerabilities-*` in 4.8.0,
+  4.9.2, 4.10.5, 4.11.2, 4.12.0, 4.13.1, 4.14.0 and 4.14.11, and `wazuh-alerts-*` in 4.8.0,
+  4.14.7 and 4.14.11. `vulnerability.under_evaluation` does not exist before 4.10 and is null there.
+- Active-response dispatch (`!script` resolution, `alert.data.srcip`) in the 4.8.0 and 4.14.11
+  source; delivery semantics and timeout handling in the 4.14 source.
+- The Manager-backed read tools, manager restart and refusal of unknown agents were run against
+  live standalone Managers 4.8.2, 4.14.7 and 4.14.11 (Docker, no enrolled agents, no Indexer).
+  Active response on real agents was not.
+
+### Differences between versions
+
+| Wazuh version | Change | What it means here |
+|---|---|---|
+| 4.14.0 | `PUT /manager/restart` answers 202 | Handled |
+| 4.14.7 | Agents validate active-response IPs and usernames | `wazuh_disable_user` already refuses a leading `-`, and refuses `root` (ignored by the script on every version) |
+| 4.14.7 – 4.14.8 | `netsh` and `route-null` fail on Windows agents | Wazuh bug, fixed in 4.14.9. The block tools send `firewall-drop` and `host-deny`, which are not Windows scripts |
+| 4.14.9 | `disable-account` ignores usernames containing `@`, and no longer reports success when the account was not disabled | `wazuh_disable_user` refuses such names for agents from 4.14.9 |
+| 4.14.10 | `disable-account` supports macOS; a full vulnerability re-scan skips disconnected agents | Findings of disconnected agents may be out of date |
+| 4.14.11 | Firewall scripts no longer ignore failed commands; the snort decoder no longer truncates `srcip` or keeps the port in `dstip` | Snort alerts indexed by earlier versions may not match `srcip`/`dstip` filters |
 
 ## Where data comes from
 
@@ -41,7 +60,7 @@ from the Wazuh API specification; use them to build a least-privilege API user (
 |---|---|---|
 | `POST /security/user/authenticate` | none | Exchanging `WAZUH_USER`/`WAZUH_PASS` for a Wazuh JWT |
 | `GET /` | none | Manager info, connection validation, `/ready` probe |
-| `GET /agents` | `agent:read` | Agent listing and status; resolving active agents for SCA and risk tools |
+| `GET /agents` | `agent:read` | Agent listing, status and version; resolving active agents for SCA and risk tools |
 | `GET /groups/{group_id}/configuration` | `group:read` | `get_agent_configuration` |
 | `GET /syscollector/{agent_id}/processes` | `syscollector:read` | `get_agent_processes`, `wazuh_check_process` |
 | `GET /syscollector/{agent_id}/ports` | `syscollector:read` | `get_agent_ports` |
@@ -56,17 +75,19 @@ from the Wazuh API specification; use them to build a least-privilege API user (
 | `GET /manager/stats/remoted` | `manager:read` | `get_wazuh_remoted_stats` (deprecated, see below) |
 | `GET /cluster/healthcheck` | `cluster:read` | `get_wazuh_cluster_health` |
 | `GET /cluster/nodes` | `cluster:read` | `get_wazuh_cluster_nodes` |
+| `GET /cluster/status` | `cluster:status` | Telling a disabled cluster from one that is down, in the two tools above |
+| `GET /manager/info` | `manager:read` | Version of a standalone Manager, in the same tools |
 | `PUT /active-response` | `active-response:command` | Active-response write tools |
 | `PUT /agents/{agent_id}/restart` | `agent:restart` | `wazuh_restart` on an agent |
 | `PUT /manager/restart` | `manager:read`, `manager:restart` | `wazuh_restart` with `target=manager` (or `000`); needs `WAZUH_ALLOW_MANAGER_AR=true` |
 
-`wazuh_client.py` also contains helpers for `GET /cluster/status`, `/decoders`, `/lists`,
+`wazuh_client.py` also contains helpers for `GET /decoders`, `/lists`,
 `/manager/configuration` and `/agents/{agent_id}/stats/{component}`; no tool calls them.
 
 ### Deprecated endpoints
 
 `GET /manager/stats/analysisd` and `GET /manager/stats/remoted` are marked `deprecated: true`
-in the 4.13.0 and 4.14.x specifications. They still respond in those versions. The
+in every specification from 4.8.0 to 4.14.11. They still respond in those versions. The
 specification also defines `GET /manager/daemons/stats`; the server does not use it yet. If a
 future Wazuh release removes the deprecated endpoints, the tools listed against them above
 will fail.

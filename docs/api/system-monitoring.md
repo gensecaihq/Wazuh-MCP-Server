@@ -29,6 +29,10 @@ Returns the Manager's hourly statistics: total alerts, events, syscheck and fire
 
 None.
 
+### Notes
+
+- A new Manager has no statistics for the day yet and answers HTTP 400 (Wazuh error 1308), returned as an `isError` result.
+
 ### Example
 
 Result (one hour shown):
@@ -117,7 +121,7 @@ Cluster Health:
   "data": {
     "affected_items": [
       {
-        "info": {"name": "node01", "type": "master", "version": "4.14.1", "ip": "10.0.0.2", "n_active_agents": 2},
+        "info": {"name": "node01", "type": "master", "version": "4.14.11", "ip": "10.0.0.2", "n_active_agents": 2},
         "status": {"last_keep_alive": "n/a"}
       }
     ],
@@ -157,8 +161,8 @@ Cluster Nodes:
 {
   "data": {
     "affected_items": [
-      {"name": "node01", "type": "master", "version": "4.14.1", "ip": "10.0.0.2"},
-      {"name": "node02", "type": "worker", "version": "4.14.1", "ip": "10.0.0.3"}
+      {"name": "node01", "type": "master", "version": "4.14.11", "ip": "10.0.0.2"},
+      {"name": "node02", "type": "worker", "version": "4.14.11", "ip": "10.0.0.3"}
     ],
     "total_affected_items": 2,
     "total_failed_items": 0,
@@ -318,10 +322,10 @@ Connection Validation:
   "details": {
     "data": {
       "title": "Wazuh API REST",
-      "api_version": "4.14.1",
+      "api_version": "4.14.11",
       "revision": "41412",
       "license_name": "GPL 2.0",
-      "license_url": "https://github.com/wazuh/wazuh/blob/v4.14.1/LICENSE",
+      "license_url": "https://github.com/wazuh/wazuh/blob/v4.14.11/LICENSE",
       "hostname": "wazuh-manager",
       "timestamp": "2026-09-24T09:42:30Z"
     },
