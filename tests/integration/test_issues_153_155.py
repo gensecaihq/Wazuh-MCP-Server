@@ -187,7 +187,7 @@ class TestVulnerabilityGroupBy:
             "key": "CVE-2024-5535",
             "doc_count": 90,
             "agents": {"value": 80},
-            "max_score": {"value": 9.1},
+            "max_score": {"value": 9.100000381469727},
             "severity": {"buckets": [{"key": "Critical"}]},
             "packages": {"buckets": [{"key": "openssl"}, {"key": "libssl3"}]},
         }

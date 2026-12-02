@@ -138,6 +138,9 @@ class TestAllowList:
         assert (await _get("/api/metrics", OUTSIDER, root_path="/api")).status_code == 404
         assert (await _get("/api/openapi.json", MONITOR, root_path="/api")).status_code == 404
         assert (await _get("/api/metrics", MONITOR, root_path="/api")).status_code == 200
+        # root_path "/" leaves the routed path alone; "/met" is no path boundary
+        for root_path in ("/", "/met"):
+            assert (await _get("/metrics", OUTSIDER, root_path=root_path)).status_code == 404
 
     def test_missing_client_address_is_refused(self, monkeypatch):
         """No client in the ASGI scope (e.g. a Unix socket) is treated as not allowed."""

@@ -1037,7 +1037,9 @@ def _ops_route_path(request: Request) -> str:
     """
     path = request.scope.get("path", "") or ""
     root_path = request.scope.get("root_path", "") or ""
-    if root_path and path.startswith(root_path):
+    # Same boundary rule as the router (starlette get_route_path): with root_path "/", "/metrics"
+    # is routed as is, and cutting it to "metrics" here would skip the checks.
+    if root_path and (path == root_path or path.startswith(root_path + "/")):
         path = path[len(root_path) :]
     return path.rstrip("/") or "/"
 

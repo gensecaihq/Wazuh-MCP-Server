@@ -2,7 +2,7 @@
 
 How Wazuh MCP Server authenticates clients, limits what they can do, and protects the Wazuh
 deployment behind it, plus the settings to review before running it in production. Applies to
-version 5.0.0 and the current `main` branch (see [CHANGELOG.md](../../CHANGELOG.md) for
+version 5.1.0 and the current `main` branch (see [CHANGELOG.md](../../CHANGELOG.md) for
 changes since).
 
 To report a vulnerability, see [SECURITY.md](../../SECURITY.md).

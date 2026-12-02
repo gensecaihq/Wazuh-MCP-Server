@@ -570,7 +570,9 @@ class WazuhIndexerClient:
                 row["affected_agents"] = (bucket.get("agents") or {}).get("value", 0)
             if "cves" in sub_aggs:
                 row["unique_cves"] = (bucket.get("cves") or {}).get("value", 0)
-            row["max_score"] = (bucket.get("max_score") or {}).get("value")
+            # The index stores a float, so the aggregation answers 9.800000190734863 for 9.8
+            score = (bucket.get("max_score") or {}).get("value")
+            row["max_score"] = round(score, 1) if score is not None else None
             if "packages" in sub_aggs:
                 row["top_packages"] = _keys(bucket, "packages")
             return row
