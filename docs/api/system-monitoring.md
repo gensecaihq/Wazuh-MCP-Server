@@ -105,7 +105,7 @@ None.
 
 ### Notes
 
-- Requires Wazuh cluster mode. On a standalone Manager, the Manager API's error is returned as an `isError` result.
+- When clustering is disabled, the result is `"cluster": "disabled"` with the standalone Manager's `name` (hostname), `version` and `type` in `affected_items`, as far as the API user may read them. An enabled cluster that is not running is still an `isError` result.
 
 ### Example
 
@@ -146,7 +146,7 @@ None.
 ### Notes
 
 - The response is cached in memory for up to 5 minutes.
-- Requires Wazuh cluster mode, as for `get_wazuh_cluster_health`.
+- With clustering disabled, returns the same standalone result as `get_wazuh_cluster_health`.
 
 ### Example
 

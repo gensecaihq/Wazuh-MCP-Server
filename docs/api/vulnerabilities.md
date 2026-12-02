@@ -25,7 +25,10 @@ Returns vulnerability records, optionally filtered by agent and severity.
 |------|------|----------|---------|-------------|
 | `agent_id` | string | no | none | Agent ID, exact match on `agent.id` |
 | `severity` | string | no | none | `low`, `medium`, `high`, `critical` (case-insensitive; matched against `vulnerability.severity`) |
-| `limit` | integer | no | `100` | 1 to 500 |
+| `group_by` | string | no | none | `cve`, `package`, `agent`. Return aggregated counts instead of records |
+| `min_score` | number | no | none | 0 to 10, minimum `vulnerability.score.base` |
+| `package_name` | string | no | none | Exact, case-sensitive match on `package.name`, max 256 characters |
+| `limit` | integer | no | `100` | 1 to 500. Number of groups with `group_by` |
 | `compact` | boolean | no | `true` | Return essential fields only |
 
 ### Notes
@@ -34,6 +37,7 @@ Returns vulnerability records, optionally filtered by agent and severity.
 - Full records (`compact: false`) contain `id`, `cve`, `severity`, `description`, `reference`, `cvss_score` (CVSS base score), `under_evaluation`, `detected_at`, `published_at`, `agent` (`id`, `name`) and `package` (`name`, `version`, `architecture`).
 - Compact records keep `id`, `cve`, `severity`, `description` (first 120 characters), `reference`, `published_at`, `package` (`name`, `version`) and `agent` (`id`, `name`). They omit `cvss_score`, `under_evaluation`, `detected_at` and `package.architecture`.
 - A `_warning` is added when the match count reaches `limit`.
+- With `group_by`, the result covers every matching finding, not just `limit` documents: `total_findings`, `affected_agents`, `total_groups` and `groups`. Each group has `findings` and `max_score`, plus `cve`, `severity`, `affected_agents`, `top_packages` (`cve`); `package`, `affected_agents`, `unique_cves` (`package`); or `agent`, `unique_cves`, `top_packages` (`agent`). CVE and package groups are ordered by affected agents, agent groups by findings. Distinct counts are approximate on large sets. A `_warning` is added when there are more groups than `limit`. Grouped results are always JSON, also with `RESPONSE_FORMAT=gcf`.
 
 ### Example
 
@@ -84,13 +88,16 @@ Returns vulnerability records whose severity is `Critical`, across all agents.
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
-| `limit` | integer | no | `50` | 1 to 500 |
+| `agent_id` | string | no | none | Agent ID, exact match on `agent.id` |
+| `group_by` | string | no | none | `cve`, `package`, `agent`. Return aggregated counts instead of records |
+| `min_score` | number | no | none | 0 to 10, minimum `vulnerability.score.base` |
+| `package_name` | string | no | none | Exact, case-sensitive match on `package.name`, max 256 characters |
+| `limit` | integer | no | `50` | 1 to 500. Number of groups with `group_by` |
 | `compact` | boolean | no | `true` | Return essential fields only |
 
 ### Notes
 
-- Equivalent to `get_wazuh_vulnerabilities` with `severity: "critical"` and no agent filter. Record fields and compact behaviour are the same.
-- To restrict to one agent, use `get_wazuh_vulnerabilities` with `agent_id` and `severity: "critical"`.
+- Equivalent to `get_wazuh_vulnerabilities` with `severity: "critical"`. Record fields, `group_by` and compact behaviour are the same.
 
 ### Example
 

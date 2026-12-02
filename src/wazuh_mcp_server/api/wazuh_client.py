@@ -404,7 +404,10 @@ class WazuhClient:
         Args:
             agent_id: Filter by agent ID
             severity: Filter by severity (critical, high, medium, low)
-            limit: Maximum number of results (default: 100)
+            package_name: Filter by exact package name
+            min_score: Minimum CVSS base score
+            group_by: "cve", "package" or "agent" to aggregate instead of returning records
+            limit: Maximum number of results, or of groups with group_by (default: 100)
 
         Returns:
             Vulnerability data from the indexer
@@ -415,11 +418,11 @@ class WazuhClient:
         if not self._indexer_client:
             raise IndexerNotConfiguredError()
 
-        agent_id = params.get("agent_id")
-        severity = params.get("severity")
+        filters = {k: params.get(k) for k in ("agent_id", "severity", "package_name", "min_score")}
         limit = params.get("limit", 100)
-
-        return await self._indexer_client.get_vulnerabilities(agent_id=agent_id, severity=severity, limit=limit)
+        if params.get("group_by"):
+            return await self._indexer_client.aggregate_vulnerabilities(params["group_by"], limit=limit, **filters)
+        return await self._indexer_client.get_vulnerabilities(limit=limit, **filters)
 
     async def get_cluster_status(self) -> Dict[str, Any]:
         """Get cluster status."""
@@ -741,8 +744,14 @@ class WazuhClient:
                         raise ValueError(f"Invalid response structure from Wazuh API after re-auth: {endpoint}")
                     return data
                 except httpx.HTTPStatusError as retry_err:
-                    logger.error(f"Wazuh API request failed after re-auth: {retry_err.response.status_code}")
-                    raise ValueError(f"Wazuh API error after re-auth for {endpoint}: {retry_err.response.status_code}")
+                    status = retry_err.response.status_code
+                    logger.error(f"Wazuh API request failed after re-auth: {status}")
+                    if status == 429 or status >= 500:
+                        raise  # same as without a re-auth: retryable / counted by the breaker
+                    err = ValueError(f"Wazuh API error after re-auth for {endpoint}: {status}")
+                    err._service_alive = True
+                    err._http_status = status
+                    raise err
                 except (httpx.ConnectError, httpx.TimeoutException) as retry_err:
                     logger.error(f"Connection lost during re-auth retry for {endpoint}: {retry_err}")
                     raise
@@ -765,6 +774,7 @@ class WazuhClient:
                 logger.info(f"Wazuh API request failed: {endpoint} returned HTTP {e.response.status_code}")
                 err = ValueError(f"Wazuh API request failed: {endpoint} returned HTTP {e.response.status_code}")
                 err._service_alive = True
+                err._http_status = e.response.status_code
                 raise err
         except httpx.ConnectError as e:
             # Distinguish SSL errors from generic connection failures
@@ -908,8 +918,8 @@ class WazuhClient:
         """Search security events via the Wazuh Indexer with Elasticsearch query_string and field filters.
 
         Args:
-            query: Free-text search query (passed to Elasticsearch query_string DSL).
-                   Supports Lucene syntax: AND, OR, NOT, field:value, wildcards, quoted phrases.
+            query: Free-text search query (simple_query_string: AND, OR, NOT, quoted phrases,
+                   trailing-* prefix). "*" matches every event, so only the filters apply.
             time_range: Time window string (e.g., '24h', '7d').
             limit: Maximum number of results to return.
             rule_id: Optional filter by Wazuh rule ID (e.g., '5710').
@@ -924,11 +934,14 @@ class WazuhClient:
         if not self._indexer_client:
             raise IndexerNotConfiguredError()
         start = self._time_range_to_start(time_range)
+        # A wildcard-only query means "everything". The Indexer client strips leading wildcards,
+        # which would leave an empty simple_query_string: that matches nothing.
+        query = query if query and query.strip("*? ") else None
         # Pass all filters directly to Elasticsearch — no local Python filtering needed
         result = await self._indexer_client.get_alerts(
             limit=limit,
             timestamp_start=start,
-            query_text=query if query else None,
+            query_text=query,
             rule_id=rule_id,
             agent_id=agent_id,
             level=level,
@@ -1002,12 +1015,13 @@ class WazuhClient:
                 config_data["group_configuration"] = []
         return {"data": config_data}
 
-    async def get_critical_vulnerabilities(self, limit: int) -> Dict[str, Any]:
+    async def get_critical_vulnerabilities(self, limit: int, **params) -> Dict[str, Any]:
         """
         Get critical vulnerabilities from Wazuh Indexer (4.8.0+ required).
 
         Args:
-            limit: Maximum number of results
+            limit: Maximum number of results, or of groups with group_by
+            **params: agent_id, package_name, min_score and group_by, as for get_vulnerabilities
 
         Returns:
             Critical vulnerability data from the indexer
@@ -1015,10 +1029,7 @@ class WazuhClient:
         Raises:
             IndexerNotConfiguredError: If Wazuh Indexer is not configured
         """
-        if not self._indexer_client:
-            raise IndexerNotConfiguredError()
-
-        return await self._indexer_client.get_critical_vulnerabilities(limit=limit)
+        return await self.get_vulnerabilities(**{**params, "severity": "critical", "limit": limit})
 
     async def get_vulnerability_summary(self, time_range: Optional[str] = None, agent_id: str = None) -> Dict[str, Any]:
         """
@@ -2332,13 +2343,61 @@ class WazuhClient:
         return await self._request("GET", "/manager/stats/weekly")
 
     async def get_cluster_health(self) -> Dict[str, Any]:
-        """Get cluster health."""
-        return await self._request("GET", "/cluster/healthcheck")
+        """Get cluster health, or the standalone Manager's details when clustering is disabled."""
+        try:
+            return await self._request("GET", "/cluster/healthcheck")
+        except ValueError as e:
+            return await self._standalone_or_raise(e)
 
     async def get_cluster_nodes(self) -> Dict[str, Any]:
-        """Get cluster nodes (cached for 2 minutes)."""
+        """Get cluster nodes (cached), or the standalone Manager's details when clustering is disabled."""
         cache_key = "cluster_nodes"
-        return await self._get_cached(cache_key, "/cluster/nodes")
+        try:
+            return await self._get_cached(cache_key, "/cluster/nodes")
+        except ValueError as e:
+            return await self._standalone_or_raise(e)
+
+    async def _standalone_or_raise(self, error: ValueError) -> Dict[str, Any]:
+        """Describe a standalone Manager after /cluster/* returned 400; otherwise re-raise `error`.
+
+        The Manager answers 400 both when clustering is disabled and when an enabled cluster is
+        down, so ask /cluster/status: only an explicit "disabled" is a normal result.
+        """
+        if getattr(error, "_http_status", None) != 400:
+            raise error
+        try:
+            status = (await self.get_cluster_status()).get("data") or {}
+        except Exception as status_err:
+            logger.warning(f"Could not read /cluster/status after a 400: {status_err}")
+            raise error
+        if str(status.get("enabled", "")).lower() != "no":
+            raise error
+
+        # Details are best effort: the answer "clustering is disabled" stands without them
+        # (e.g. an API user without manager:read).
+        node: Dict[str, Any] = {}
+        try:
+            items = (await self._request("GET", "/manager/info")).get("data", {}).get("affected_items") or [{}]
+            node = {k: items[0][k] for k in ("version", "type") if items[0].get(k)}
+        except Exception as info_err:
+            logger.warning(f"Could not read /manager/info on a standalone Manager: {info_err}")
+        try:
+            root = (await self.get_manager_info()).get("data") or {}
+            if root.get("hostname"):
+                node = {"name": root["hostname"], **node}
+        except Exception as info_err:
+            logger.warning(f"Could not read the Manager hostname: {info_err}")
+        nodes = [node] if node else []
+        return {
+            "data": {
+                "cluster": "disabled",
+                "affected_items": nodes,
+                "total_affected_items": len(nodes),
+                "total_failed_items": 0,
+                "failed_items": [],
+            },
+            "message": "Wazuh cluster is disabled (standalone Manager)",
+        }
 
     async def get_rules_summary(self) -> Dict[str, Any]:
         """Get rules summary aggregated from /rules endpoint."""

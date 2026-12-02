@@ -48,6 +48,7 @@ from wazuh_mcp_server.security import (
     validate_agent_status,
     validate_boolean,
     validate_compliance_framework,
+    validate_cvss_score,
     validate_file_path,
     validate_indicator,
     validate_indicator_type,
@@ -55,6 +56,7 @@ from wazuh_mcp_server.security import (
     validate_ip_address,
     validate_iso27001_control,
     validate_limit,
+    validate_package_name,
     validate_policy_id,
     validate_quarantine_path,
     validate_query,
@@ -65,6 +67,7 @@ from wazuh_mcp_server.security import (
     validate_time_range,
     validate_timestamp,
     validate_username,
+    validate_vulnerability_group_by,
 )
 from wazuh_mcp_server.session_store import (
     RedisSessionStore,
@@ -2140,7 +2143,7 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Free-text search query (AND, OR, NOT, quoted phrases, trailing-* prefix; leading wildcards, regex, and field:value are not supported — use the structured filter parameters instead). Searched across all alert fields via Elasticsearch simple_query_string.",
+                        "description": "Free-text search query; '*' matches every event, leaving only the structured filters (AND, OR, NOT, quoted phrases, trailing-* prefix; leading wildcards, regex, and field:value are not supported — use the structured filter parameters instead). Searched across all alert fields via Elasticsearch simple_query_string.",
                     },
                     "time_range": {
                         "type": "string",
@@ -2248,6 +2251,18 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                         "enum": ["low", "medium", "high", "critical"],
                         "description": "Filter by severity level",
                     },
+                    "group_by": {
+                        "type": "string",
+                        "enum": ["cve", "package", "agent"],
+                        "description": "Return counts over ALL matching findings, grouped by CVE, package or agent, instead of individual records. Use for fleet-wide questions; limit then caps the number of groups",
+                    },
+                    "min_score": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10,
+                        "description": "Minimum CVSS base score",
+                    },
+                    "package_name": {"type": "string", "description": "Filter by exact package name"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100},
                     "compact": {
                         "type": "boolean",
@@ -2264,6 +2279,19 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "agent_id": {"type": "string", "description": "Filter by specific agent ID"},
+                    "group_by": {
+                        "type": "string",
+                        "enum": ["cve", "package", "agent"],
+                        "description": "Return counts over ALL matching findings, grouped by CVE, package or agent, instead of individual records. Use for fleet-wide questions; limit then caps the number of groups",
+                    },
+                    "min_score": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10,
+                        "description": "Minimum CVSS base score",
+                    },
+                    "package_name": {"type": "string", "description": "Filter by exact package name"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50},
                     "compact": {
                         "type": "boolean",
@@ -2522,12 +2550,12 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
         },
         {
             "name": "get_wazuh_cluster_health",
-            "description": "Get Wazuh cluster health information",
+            "description": "Get Wazuh cluster health information; reports the standalone Manager when clustering is disabled",
             "inputSchema": {"type": "object", "properties": {}, "required": []},
         },
         {
             "name": "get_wazuh_cluster_nodes",
-            "description": "Get information about Wazuh cluster nodes",
+            "description": "Get information about Wazuh cluster nodes; reports the standalone Manager and its version when clustering is disabled",
             "inputSchema": {"type": "object", "properties": {}, "required": []},
         },
         {
@@ -3196,7 +3224,22 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
             limit = validate_limit(arguments.get("limit"), max_val=500)
             compact = validate_boolean(arguments.get("compact"), default=True, param_name="compact")
 
-            result = await wazuh_client.get_vulnerabilities(agent_id=agent_id, severity=severity, limit=limit)
+            group_by = validate_vulnerability_group_by(arguments.get("group_by"))
+            min_score = validate_cvss_score(arguments.get("min_score"))
+            package_name = validate_package_name(arguments.get("package_name"))
+            result = await wazuh_client.get_vulnerabilities(
+                agent_id=agent_id,
+                severity=severity,
+                limit=limit,
+                package_name=package_name,
+                min_score=min_score,
+                group_by=group_by,
+            )
+            if group_by:
+                _success = True
+                return _tool_result(
+                    f"Vulnerabilities:\n{json.dumps(result, indent=2 if not compact else None, default=str)}"
+                )
             if compact:
                 result = _compact_vulns_result(result)
             result = _add_truncation_warning(result, limit)
@@ -3207,7 +3250,22 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
             limit = validate_limit(arguments.get("limit"), max_val=500, default=50, param_name="limit")
             compact = validate_boolean(arguments.get("compact"), default=True, param_name="compact")
 
-            result = await wazuh_client.get_critical_vulnerabilities(limit)
+            agent_id = validate_agent_id(arguments.get("agent_id"))
+            group_by = validate_vulnerability_group_by(arguments.get("group_by"))
+            min_score = validate_cvss_score(arguments.get("min_score"))
+            package_name = validate_package_name(arguments.get("package_name"))
+            result = await wazuh_client.get_critical_vulnerabilities(
+                limit,
+                agent_id=agent_id,
+                package_name=package_name,
+                min_score=min_score,
+                group_by=group_by,
+            )
+            if group_by:
+                _success = True
+                return _tool_result(
+                    f"Critical Vulnerabilities:\n{json.dumps(result, indent=2 if not compact else None, default=str)}"
+                )
             if compact:
                 result = _compact_vulns_result(result)
             result = _add_truncation_warning(result, limit)
