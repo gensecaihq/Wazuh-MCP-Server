@@ -34,6 +34,8 @@ Conventions shared by all tools are described in the [tool reference overview](R
 
 Every action and rollback tool except `wazuh_restart` sends `PUT /active-response` to the Manager API with the command, its arguments and the target agent list.
 
+**Not while an agent reloads.** An agent that is reloading its configuration (for example just after enrolment or a group change) can drop a command the Manager reports as delivered. Verify, and repeat if needed.
+
 **Delivery, not execution.** Wazuh reports an agent as affected once the Manager has queued the command to it. It does not check that the script exists on the agent or that it ran. Successful results therefore carry `execution_status: "dispatched"` and an `execution_note`:
 
 ```text

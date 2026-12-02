@@ -24,8 +24,10 @@ What has been checked:
 - Active-response dispatch (`!script` resolution, `alert.data.srcip`) in the 4.8.0 and 4.14.11
   source; delivery semantics and timeout handling in the 4.14 source.
 - The Manager-backed read tools, manager restart and refusal of unknown agents were run against
-  live standalone Managers 4.8.2, 4.14.7 and 4.14.11 (Docker, no enrolled agents, no Indexer).
-  Active response on real agents was not.
+  live standalone Managers 4.8.2, 4.14.7 and 4.14.11 (Docker, no Indexer).
+- `firewall-drop` (IPv4 and IPv6), `host-deny` and `disable-account` took effect on enrolled Linux
+  agents 4.14.7 and 4.14.11 under a 4.14.11 Manager. Scripts that are not part of a stock agent
+  (`host-isolation`, `kill-process`, `quarantine`, `enable-account`) and other platforms were not run.
 
 ### Differences between versions
 
