@@ -155,11 +155,11 @@ Supported: Wazuh 4.8.0 – 4.14.11. On other versions, including 5.x, tools may 
 
 | Symptom | Versions | Cause and fix |
 |---------|----------|---------------|
-| `get_wazuh_statistics` fails with `/manager/stats returned HTTP 400` | All | The Manager has no statistics file for the day yet (Wazuh error 1308). Retry later |
+| `get_wazuh_statistics` fails with `/manager/stats returned HTTP 400` | All | The Manager cannot open the day's statistics file (Wazuh error 1308), usually because it does not exist yet. Retry later; if it persists, check the permissions under `/var/ossec/stats` |
 | `wazuh_disable_user` refuses a name containing `@` | Agents 4.14.9 and later | The agent's script ignores such names, so nothing is sent |
 | `wazuh_disable_user` refuses `root` | All | The agent's script refuses `root` |
 | Cluster tools fail with HTTP 400 on a standalone Manager | All | The API user cannot read `/cluster/status`. Grant `cluster:status` (and `manager:read` to show the Manager's version) |
-| Findings of disconnected agents look stale | 4.14.10 and later | A full vulnerability re-scan skips disconnected agents |
+| Findings of disconnected agents look stale | 4.14.10 and later | A full vulnerability re-scan covers only connected agents and those the Manager's start disconnected |
 
 ## Tool refusals
 

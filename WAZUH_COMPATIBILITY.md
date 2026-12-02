@@ -37,7 +37,7 @@ What has been checked:
 | 4.14.7 | Agents validate active-response IPs and usernames | `wazuh_disable_user` already refuses a leading `-`, and refuses `root` (ignored by the script on every version) |
 | 4.14.7 – 4.14.8 | `netsh` and `route-null` fail on Windows agents | Wazuh bug, fixed in 4.14.9. The block tools send `firewall-drop` and `host-deny`, which are not Windows scripts |
 | 4.14.9 | `disable-account` ignores usernames containing `@`, and no longer reports success when the account was not disabled | `wazuh_disable_user` refuses such names for agents from 4.14.9 |
-| 4.14.10 | `disable-account` supports macOS; a full vulnerability re-scan skips disconnected agents | Findings of disconnected agents may be out of date |
+| 4.14.10 | `disable-account` supports macOS; a full vulnerability re-scan covers only connected agents and those the Manager's start disconnected | Findings of other disconnected agents may be out of date |
 | 4.14.11 | Firewall scripts no longer ignore failed commands; the snort decoder no longer truncates `srcip` or keeps the port in `dstip` | Snort alerts indexed by earlier versions may not match `srcip`/`dstip` filters |
 
 ## Where data comes from

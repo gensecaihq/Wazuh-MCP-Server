@@ -179,7 +179,7 @@ A tool must be registered in several places. `tests/integration/test_toolsets.py
 
 ## Wazuh compatibility
 
-`tools/check_wazuh_api.py` (needs PyYAML) compares the endpoints, parameters and RBAC actions the server uses with the published Wazuh 4.x API specifications; `wazuh-compatibility.yml` runs it weekly. A new Manager API call needs an entry in the script and in `WAZUH_COMPATIBILITY.md`; the tests check both.
+`tools/check_wazuh_api.py` (needs PyYAML) compares the endpoints, parameters and RBAC actions the server uses with the published Wazuh 4.x API specifications; `wazuh-compatibility.yml` runs it weekly. A new Manager API call needs an entry in the script and in `WAZUH_COMPATIBILITY.md`; the tests check both. Helpers no tool calls are exempt through `UNUSED` in `tests/integration/test_wazuh_compatibility.py`; remove a path from it when a tool starts using that helper.
 
 When the workflow reports a new 4.x release: read its release notes, run the script with `--all`, fix what it finds, then update the version range. `git grep -n "4.14.11"` (the current maximum) lists the places.
 
