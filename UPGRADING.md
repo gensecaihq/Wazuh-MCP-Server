@@ -1,14 +1,18 @@
 # Upgrading
 
-## Upgrading to the next release
+## Upgrading to 5.1.0
 
 ### API docs are off in production
 
-With `ENVIRONMENT=production` (the Docker image and `compose.yml` default), `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json` now return `404`, and the OAuth metadata no longer lists `service_documentation`. Nothing that talks MCP uses them. If you rely on them, set `API_DOCS_ENABLED=true`, ideally together with `OPS_ALLOWED_IPS`.
+With `ENVIRONMENT=production` (the Docker image and `compose.yml` default), `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json` now return `404`, and the OAuth metadata no longer lists `service_documentation` and `resource_documentation`. Nothing that talks MCP uses them. If you rely on them, set `API_DOCS_ENABLED=true`, ideally together with `OPS_ALLOWED_IPS`.
 
 ### Optional: limit the operational endpoints
 
 `OPS_ALLOWED_IPS` is new and unset by default, so `/health`, `/ready` and `/metrics` behave as before; in production the server logs a warning at startup. Set it to the addresses of your Prometheus server and load balancer. `/health` keeps answering the container's own healthcheck. See [Operational endpoints](docs/configuration.md#operational-endpoints) for how it interacts with a reverse proxy.
+
+### GCF output
+
+Only with `RESPONSE_FORMAT=gcf`: `gcf-python` 2.8.0 writes constant columns into the table header. Clients that decode the output need a decoder supporting GCF spec 3.6.
 
 ## Upgrading to 5.0.0
 

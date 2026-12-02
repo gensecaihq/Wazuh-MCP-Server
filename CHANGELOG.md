@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-02
+
+Fixes for event search and standalone Managers, aggregated vulnerability results, and access limits for the operational endpoints. One default changes: the API docs are off in production. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-510) before upgrading.
+
 ### Security
-- **Operational endpoints can be limited to monitoring hosts.** `/health`, `/ready`, `/metrics` and the API docs are unauthenticated, and `/ready` and `/metrics` disclose the authentication mode, cluster IDs, session counts, Manager errors and per-tool usage to anything that reaches the port, including hosts that bypass the reverse proxy. New `OPS_ALLOWED_IPS` (IPs/CIDRs, validated at startup; a value that lists nothing is refused rather than treated as unset) limits them to the listed clients by connection address, never by forwarded headers; refused requests get the same `404` as an unknown path, and `/health` always answers loopback so the container healthcheck keeps working. Unset, nothing changes, and the server logs a warning in production.
+- **Operational endpoints can be limited to monitoring hosts** (#141). `/health`, `/ready`, `/metrics` and the API docs are unauthenticated, and `/ready` and `/metrics` disclose the authentication mode, cluster IDs, session counts, Manager errors and per-tool usage to anything that reaches the port, including hosts that bypass the reverse proxy. New `OPS_ALLOWED_IPS` (IPs/CIDRs, validated at startup; a value that lists nothing is refused rather than treated as unset) limits them to the listed clients by connection address, never by forwarded headers; refused requests get the same `404` as an unknown path, and `/health` always answers loopback so the container healthcheck keeps working. Unset, nothing changes, and the server logs a warning in production.
 
 ### Changed
 - **API docs are off by default in production.** `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json` return `404` when `ENVIRONMENT=production` unless `API_DOCS_ENABLED=true` (a strict boolean; an empty value means the default), and the OAuth metadata then omits `service_documentation` and `resource_documentation`. Development is unchanged.
@@ -20,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`search_security_events` with `query="*"`** (#153) returned nothing; it now matches every event, so only the structured filters apply.
 - **`get_wazuh_cluster_nodes` and `get_wazuh_cluster_health` on a standalone Manager** (#154) failed with HTTP 400; they now report `"cluster": "disabled"` with the Manager's name and version. An enabled cluster that is down is still an error.
 - **Manager errors right after a token refresh** were handled differently from others: a 4xx did not count as a live response for the circuit breaker, and 429/5xx were not retried.
+- **429 after a token refresh** now honours `Retry-After`.
+
+### Dependencies
+- `gcf-python` 2.8.0 (#146, optional): `RESPONSE_FORMAT=gcf` output factors constant columns into the header, so decoders need GCF spec 3.6 support. Its license is now Apache-2.0.
 
 ## [5.0.0] - 2026-09-24
 
