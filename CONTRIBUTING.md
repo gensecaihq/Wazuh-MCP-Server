@@ -10,9 +10,10 @@ This guide covers the development setup, repository layout, checks a change must
 4. [Testing](#testing)
 5. [Code standards](#code-standards)
 6. [Adding or changing a tool](#adding-or-changing-a-tool)
-7. [Documentation](#documentation)
-8. [Releases](#releases)
-9. [Getting help](#getting-help)
+7. [Wazuh compatibility](#wazuh-compatibility)
+8. [Documentation](#documentation)
+9. [Releases](#releases)
+10. [Getting help](#getting-help)
 
 ## Development setup
 
@@ -75,9 +76,10 @@ Wazuh-MCP-Server/
 │   └── api/                # Wazuh Manager and Indexer clients
 ├── tests/integration/      # Test suite (protocol, auth, OAuth, tools, active response, resilience)
 ├── evals/                  # Tool-selection eval for models (tool_selection.py, scenarios.json)
+├── tools/                  # check_wazuh_api.py (compares API calls with the Wazuh specifications)
 ├── config/                 # clusters.json.example
 ├── docs/                   # Guides and per-tool API reference
-├── .github/workflows/      # ci.yml, security.yml, docker-publish.yml, release.yml, update-contributors.yml
+├── .github/workflows/      # ci.yml, security.yml, docker-publish.yml, release.yml, update-contributors.yml, wazuh-compatibility.yml
 ├── Dockerfile
 ├── compose.yml             # Production-style deployment (ENVIRONMENT=production, loopback bind)
 ├── compose.dev.yml         # Development container
@@ -174,6 +176,12 @@ A tool must be registered in several places. `tests/integration/test_toolsets.py
 5. Validate every argument with the helpers in `security.py`.
 6. Update the tool tables in `README.md`, the relevant page under `docs/api/`, and the tool count wherever it appears.
 7. If models should be able to pick it, consider adding a scenario to `evals/scenarios.json`.
+
+## Wazuh compatibility
+
+`tools/check_wazuh_api.py` (needs PyYAML) compares the endpoints, parameters and RBAC actions the server uses with the published Wazuh 4.x API specifications; `wazuh-compatibility.yml` runs it weekly. A new Manager API call needs an entry in the script and in `WAZUH_COMPATIBILITY.md`; the tests check both.
+
+When the workflow reports a new 4.x release: read its release notes, run the script with `--all`, fix what it finds, then update the version range. `git grep -n "4.14.11"` (the current maximum) lists the places.
 
 ## Documentation
 

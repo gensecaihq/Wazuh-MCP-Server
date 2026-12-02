@@ -2,6 +2,8 @@
 
 How to connect the Wazuh MCP Server to Claude (claude.ai, Claude Desktop) as a custom connector, and how to call the server directly from scripts.
 
+Works with Wazuh 4.8.0 – 4.14.11; see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+
 ## Requirements
 
 - A Claude plan with custom connectors. Anthropic currently lists Free (one custom connector), Pro, Max, Team and Enterprise; check [Anthropic's help article](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) for the current terms.

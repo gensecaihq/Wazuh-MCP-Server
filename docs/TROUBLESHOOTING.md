@@ -138,7 +138,7 @@ curl -k -u "$WAZUH_USER:$WAZUH_PASS" -X POST "https://$WAZUH_HOST:55000/security
 
 | Tool result | Cause | Fix |
 |-------------|-------|-----|
-| `Wazuh Indexer not configured. Alerts are stored in the Wazuh Indexer and require WAZUH_INDEXER_HOST to be set.` | No Indexer is configured. Alert and vulnerability data come from the Indexer on Wazuh 4.8 and later | Set `WAZUH_INDEXER_HOST`, `WAZUH_INDEXER_USER`, `WAZUH_INDEXER_PASS` |
+| `Wazuh Indexer not configured. Alerts are stored in the Wazuh Indexer and require WAZUH_INDEXER_HOST to be set.` | No Indexer is configured. Alert and vulnerability data come from the Indexer on Wazuh 4.8.0 and later | Set `WAZUH_INDEXER_HOST`, `WAZUH_INDEXER_USER`, `WAZUH_INDEXER_PASS` |
 | `Wazuh Indexer authentication failed (HTTP 401). Check WAZUH_INDEXER_USER / WAZUH_INDEXER_PASS.` (or 403) | Wrong credentials, or a user without read access to `wazuh-alerts-*` / `wazuh-states-vulnerabilities-*` | Fix the credentials or the Indexer role |
 | `Tool execution failed: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate ...` | `WAZUH_INDEXER_VERIFY_SSL=true` (the default) with a self-signed Indexer certificate, which is the stock Wazuh setup | Set `WAZUH_INDEXER_VERIFY_SSL=false`, or have the Indexer present a certificate the server trusts |
 | `Tool execution failed: All connection attempts failed` (some tools: `Cannot connect to Wazuh Indexer at <host>:<port>`) | The Indexer is unreachable, the port is wrong, or the scheme is wrong | Check `WAZUH_INDEXER_HOST`/`WAZUH_INDEXER_PORT`. For a plain-HTTP node, set `WAZUH_INDEXER_SSL=false` |
@@ -148,6 +148,18 @@ curl -k -u "$WAZUH_INDEXER_USER:$WAZUH_INDEXER_PASS" "https://$WAZUH_INDEXER_HOS
 ```
 
 `/ready` reports `wazuh_indexer: degraded` when the Indexer cluster is red, and `unhealthy` when it cannot be reached.
+
+## Wazuh version differences
+
+Supported: Wazuh 4.8.0 – 4.14.11. On other versions, including 5.x, tools may fail with HTTP 404 from the Manager. See [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+
+| Symptom | Versions | Cause and fix |
+|---------|----------|---------------|
+| `get_wazuh_statistics` fails with `/manager/stats returned HTTP 400` | All | The Manager has no statistics file for the day yet (Wazuh error 1308). Retry later |
+| `wazuh_disable_user` refuses a name containing `@` | Agents 4.14.9 and later | The agent's script ignores such names, so nothing is sent |
+| `wazuh_disable_user` refuses `root` | All | The agent's script refuses `root` |
+| Cluster tools fail with HTTP 400 on a standalone Manager | All | The API user cannot read `/cluster/status`. Grant `cluster:status` (and `manager:read` to show the Manager's version) |
+| Findings of disconnected agents look stale | 4.14.10 and later | A full vulnerability re-scan skips disconnected agents |
 
 ## Tool refusals
 
@@ -187,7 +199,7 @@ curl -s http://localhost:3000/ready > ready.json
 curl -s http://localhost:3000/health | jq .version
 ```
 
-Include the server version, Wazuh version, `AUTH_MODE`, and the exact error text. Open an issue at <https://github.com/gensecaihq/Wazuh-MCP-Server/issues>.
+Include the server version, Wazuh version (Manager, Indexer and affected agents), `AUTH_MODE`, and the exact error text. Open an issue at <https://github.com/gensecaihq/Wazuh-MCP-Server/issues>.
 
 ---
 

@@ -47,7 +47,7 @@ What has been checked:
 | Manager REST API (default port 55000) | `WAZUH_HOST`, `WAZUH_PORT`, `WAZUH_USER`, `WAZUH_PASS` | Agents, syscollector (processes, ports), FIM (syscheck), SCA, rules, manager logs and statistics, cluster, active response, restarts |
 | Wazuh Indexer (default port 9200) | `WAZUH_INDEXER_HOST`, `WAZUH_INDEXER_PORT`, `WAZUH_INDEXER_USER`, `WAZUH_INDEXER_PASS` | Alerts (`wazuh-alerts-*`) and vulnerability state (`wazuh-states-vulnerabilities-*`) |
 
-The Manager API has no alerts or vulnerability endpoints in 4.13 and 4.14 (none in the specs),
+The Manager API has no alerts or vulnerability endpoints in any release from 4.8.0 to 4.14.11,
 so alert search, alert aggregation, vulnerability tools and the alert-backed parts of the
 compliance and ISO 27001 tools need the Indexer. Without `WAZUH_INDEXER_HOST` those tools
 return an "Indexer not configured" error instead of empty results.
@@ -96,7 +96,7 @@ will fail.
 
 ### Active response request body
 
-The 4.14 `ActiveResponseBody` schema accepts `command`, `arguments` and `alert.data`; target
+The `ActiveResponseBody` schema (4.8.0 to 4.14.11) accepts `command`, `arguments` and `alert.data`; target
 agents go in the `agents_list` query parameter. The server builds the request that way and
 strips a `custom` key from the body if a caller supplies one. Commands
 dispatched through the API run as `!`-prefixed scripts; the agent ignores the configured

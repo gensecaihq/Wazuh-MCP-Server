@@ -16,6 +16,8 @@ analyst ─► Open WebUI / LibreChat (MCP client) ──► vLLM or Ollama (mod
 | Hardware | Apple Silicon, consumer GPUs, CPU | NVIDIA/AMD datacenter or workstation GPUs |
 | Ops | Single binary | Container + GPU drivers |
 
+Works with Wazuh 4.8.0 – 4.14.11; see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+
 ## vLLM (team / production)
 
 `compose.local-llm.yml` adds vLLM and Open WebUI next to the server. It requires an NVIDIA GPU with the NVIDIA Container Toolkit, and the server's own `.env` settings (Wazuh connection, `AUTH_SECRET_KEY`, `MCP_API_KEY`) must already be in place. Then add the two stack secrets:

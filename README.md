@@ -31,13 +31,21 @@ Lets an MCP client — Claude, Open WebUI backed by a local model, or any client
 - **Deployment:** Docker Compose or a published multi-arch image; optional Redis for multi-instance sessions; optional multi-cluster routing.
 - **Local models:** a vLLM + Open WebUI stack (`compose.local-llm.yml`) and toolset filtering for small models. The only tool that calls a service outside your Wazuh deployment is the optional `search_external_context` (You.com), which can be disabled on its own.
 
-Supported Wazuh versions: 4.8.0 through 4.14.11. Alert, vulnerability and alert-backed compliance tools need the Wazuh Indexer. See [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md).
+### Wazuh compatibility
+
+| Wazuh version | Status |
+|---|---|
+| 4.8.0 – 4.14.11 | Supported. Alert, vulnerability and alert-backed compliance tools need the Wazuh Indexer |
+| 5.x | Not supported |
+| 4.7 and earlier | Not supported |
+
+What was checked, differences between versions, and the API permissions needed: [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md).
 
 ---
 
 ## Quick Start
 
-Requires Docker with Compose v2 and a Wazuh Manager API user.
+Requires Docker with Compose v2, Wazuh 4.8.0 – 4.14.11 and a Manager API user.
 
 ```bash
 git clone https://github.com/gensecaihq/Wazuh-MCP-Server.git
@@ -297,7 +305,7 @@ src/wazuh_mcp_server/
 | [API Reference](docs/api/) | Per-tool parameters |
 | [Security Hardening](docs/security/) | Hardening guidance |
 | [MCP Compliance](MCP_COMPLIANCE_VERIFICATION.md) | Protocol conformance notes |
-| [Wazuh Compatibility](WAZUH_COMPATIBILITY.md) | Supported Wazuh versions |
+| [Wazuh Compatibility](WAZUH_COMPATIBILITY.md) | Supported Wazuh versions, differences between them, endpoints and permissions |
 | [Upgrading](UPGRADING.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) | Release notes and policies |
 
 Related project: [Wazuh Autopilot](https://github.com/gensecaihq/Wazuh-Autopilot) builds automated SOC workflows on top of this server.

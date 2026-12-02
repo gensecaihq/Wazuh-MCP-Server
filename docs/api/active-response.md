@@ -32,6 +32,8 @@ Conventions shared by all tools are described in the [tool reference overview](R
 
 ## How dispatch works
 
+Dispatch works the same on Wazuh 4.8.0 – 4.14.11; differences between agent versions are noted on the tools ([Wazuh Compatibility](../../WAZUH_COMPATIBILITY.md#differences-between-versions)).
+
 Every action and rollback tool except `wazuh_restart` sends `PUT /active-response` to the Manager API with the command, its arguments and the target agent list.
 
 **Not while an agent reloads.** An agent that is reloading its configuration (for example just after enrolment or a group change) can drop a command the Manager reports as delivered. Verify, and repeat if needed.

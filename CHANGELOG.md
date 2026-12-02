@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- The README and guides state the supported Wazuh range (4.8.0 – 4.14.11) and link to the differences between versions. The configuration reference no longer says Wazuh 4.8 removed an `/alerts` endpoint from the Manager; there was none to remove.
+
 ## [5.1.1] - 2026-12-02
 
 Wazuh 4.14.11 support. No configuration changes.

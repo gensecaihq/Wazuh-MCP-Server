@@ -26,6 +26,8 @@ There are two kinds of boolean variable:
 
 ## Wazuh Manager
 
+Supported versions: Wazuh 4.8.0 – 4.14.11 (see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md)).
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `WAZUH_HOST` | *(none)* | **Required.** Manager hostname or IP. Any `http://`/`https://` prefix and trailing `/` are removed. The Manager API is always called over HTTPS |
@@ -59,7 +61,7 @@ Entries in `clusters.json` have their own `verify_ssl`, `indexer_verify_ssl` and
 
 ## Wazuh Indexer
 
-The Indexer is required for alert search, alert aggregation, vulnerability tools and alert-backed compliance checks. Wazuh 4.8 removed the Manager's `/alerts` and vulnerability endpoints. When the Indexer is not configured, these tools return a "Wazuh Indexer not configured" error.
+The Indexer is required for alert search, alert aggregation, vulnerability tools and alert-backed compliance checks. The Manager API has no alerts endpoint, and its vulnerability endpoints were removed in Wazuh 4.8.0. When the Indexer is not configured, these tools return a "Wazuh Indexer not configured" error.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
