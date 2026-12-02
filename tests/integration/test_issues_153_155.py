@@ -155,11 +155,18 @@ class TestStandaloneManager:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status", [429, 503])
-    async def test_retryable_error_after_reauth_propagates(self, status):
+    async def test_retryable_error_after_reauth_propagates(self, monkeypatch, status):
+        waits = []
+
+        async def fake_sleep(seconds):
+            waits.append(seconds)
+
+        monkeypatch.setattr("wazuh_mcp_server.api.wazuh_client.asyncio.sleep", fake_sleep)
         backend = Backend({"/cluster/nodes": (status, {})})
         backend.expire_once = True
         with pytest.raises(httpx.HTTPStatusError):
             await backend.client._execute_request("GET", "/cluster/nodes")
+        assert bool(waits) == (status == 429)  # Retry-After is honoured
 
 
 def _agg(*buckets, total_groups=1):
@@ -207,6 +214,7 @@ class TestVulnerabilityGroupBy:
         assert body["aggs"]["groups"]["terms"] == {
             "field": "vulnerability.id",
             "size": 1,
+            "shard_size": 5000,
             "order": [{"agents": "desc"}, {"_count": "desc"}],
         }
         assert body["query"]["bool"]["must"] == [
@@ -258,6 +266,13 @@ class TestVulnerabilityGroupBy:
         for clause in terms.get("order", []):
             for key in clause:
                 assert key == "_count" or key in body["aggs"]["groups"]["aggs"]
+
+    @pytest.mark.asyncio
+    async def test_warns_when_the_estimate_misses_omitted_groups(self, monkeypatch):
+        response = _agg({"key": "k", "doc_count": 5})
+        response["aggregations"]["groups"]["sum_other_doc_count"] = 3
+        _, text = await call(monkeypatch, Backend(indexer=response), "get_wazuh_vulnerabilities", {"group_by": "cve"})
+        assert "_warning" in json.loads(text.split("\n", 1)[1])
 
     @pytest.mark.asyncio
     async def test_filters_apply_to_record_mode(self, monkeypatch):

@@ -746,6 +746,9 @@ class WazuhClient:
                 except httpx.HTTPStatusError as retry_err:
                     status = retry_err.response.status_code
                     logger.error(f"Wazuh API request failed after re-auth: {status}")
+                    if status == 429:
+                        retry_after = _retry_after_seconds(retry_err.response.headers.get("Retry-After"))
+                        await asyncio.sleep(min(retry_after, 60))
                     if status == 429 or status >= 500:
                         raise  # same as without a re-auth: retryable / counted by the breaker
                     err = ValueError(f"Wazuh API error after re-auth for {endpoint}: {status}")

@@ -518,9 +518,10 @@ class WazuhIndexerClient:
 
         sub_aggs: Dict[str, Any] = {"max_score": {"max": {"field": "vulnerability.score.base"}}}
         if group_by != "agent":
-            sub_aggs["agents"] = {"cardinality": {"field": "agent.id"}}
+            # Kept for every candidate group: a lower threshold bounds Indexer memory
+            sub_aggs["agents"] = {"cardinality": {"field": "agent.id", "precision_threshold": 1000}}
         if group_by != "cve":
-            sub_aggs["cves"] = {"cardinality": {"field": "vulnerability.id"}}
+            sub_aggs["cves"] = {"cardinality": {"field": "vulnerability.id", "precision_threshold": 1000}}
         if group_by != "package":
             sub_aggs["packages"] = {"terms": {"field": "package.name", "size": 3}}
         if group_by == "cve":
@@ -529,6 +530,9 @@ class WazuhIndexerClient:
             sub_aggs["name"] = {"terms": {"field": "agent.name", "size": 1}}
 
         terms: Dict[str, Any] = {"field": fields[group_by], "size": limit}
+        # Each shard nominates only its own top terms, so a group spread evenly over shards (or
+        # CCS clusters) could be missed with the default of about 1.5 * size.
+        terms["shard_size"] = 5000
         if group_by != "agent":
             terms["order"] = [{"agents": "desc"}, {"_count": "desc"}]
 
@@ -584,7 +588,9 @@ class WazuhIndexerClient:
                 "groups": [_row(b) for b in buckets],
             }
         }
-        if total_groups > len(buckets):
+        # sum_other_doc_count catches omitted groups the estimate misses
+        omitted = (aggs.get("groups") or {}).get("sum_other_doc_count", 0) > 0
+        if omitted or total_groups > len(buckets):
             result["_warning"] = (
                 f"Showing {len(buckets)} of about {total_groups} groups. "
                 "Increase limit or use more specific filters for the rest."
