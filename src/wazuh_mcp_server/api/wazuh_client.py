@@ -246,6 +246,11 @@ class WazuhClient:
             )
         )
 
+        # Determine Wazuh API major version ('4', '5', or 'auto' -> probe GET / on initialize)
+        raw_ver = getattr(config, "wazuh_api_version", "auto")
+        self._api_major_version: int = 5 if str(raw_ver).startswith("5") else 4
+        self._api_version_detected: bool = raw_ver != "auto"
+
         # Initialize Wazuh Indexer client if configured (required for Wazuh 4.8.0+)
         self._indexer_client: Optional[WazuhIndexerClient] = None
         if config.wazuh_indexer_host:
@@ -257,6 +262,7 @@ class WazuhClient:
                 verify_ssl=getattr(config, "wazuh_indexer_verify_ssl", config.verify_ssl),
                 timeout=config.request_timeout_seconds,
                 use_ssl=getattr(config, "wazuh_indexer_ssl", True),
+                api_major_version=self._api_major_version,
             )
             logger.info(f"WazuhIndexerClient configured for {config.wazuh_indexer_host}:{config.wazuh_indexer_port}")
         else:
@@ -266,6 +272,38 @@ class WazuhClient:
             )
 
         logger.info("WazuhClient initialized with circuit breaker and retry logic")
+
+    @property
+    def api_major_version(self) -> int:
+        """Detected or configured Wazuh API major version (4 or 5)."""
+        return self._api_major_version
+
+    @property
+    def is_v5(self) -> bool:
+        """True when targeting a Wazuh 5.x Manager and Indexer."""
+        return self._api_major_version >= 5
+
+    async def _detect_api_version(self) -> None:
+        """Probe GET / to auto-detect Wazuh 4.x vs 5.x when WAZUH_API_VERSION=auto."""
+        if self._api_version_detected or not self.client or not self.token:
+            return
+        try:
+            response = await self.client.get(
+                f"{self.config.base_url}/",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            if response.status_code == 200:
+                payload = response.json()
+                api_ver = str((payload.get("data") or {}).get("api_version", ""))
+                if api_ver:
+                    major = int(api_ver.lstrip("v").split(".")[0])
+                    self._api_major_version = major
+                    self._api_version_detected = True
+                    if self._indexer_client:
+                        self._indexer_client.set_api_major_version(major)
+                    logger.info(f"Auto-detected Wazuh API version {api_ver} (major={major})")
+        except Exception as e:
+            logger.debug(f"Wazuh API version auto-detection skipped (defaulting to v4): {e}")
 
     async def initialize(self):
         """Initialize the HTTP client and authenticate."""
@@ -284,6 +322,7 @@ class WazuhClient:
             ),
         )
         await self._authenticate()
+        await self._detect_api_version()
 
         # Initialize indexer client if configured
         if self._indexer_client:
@@ -682,9 +721,84 @@ class WazuhClient:
             # Idempotent (GET, POST for auth): retry + circuit breaker
             return await self._request_with_resilience(method, endpoint, **kwargs)
 
+    async def _route_v5_request(self, method: str, endpoint: str, **kwargs) -> Optional[Dict[str, Any]]:
+        """Translate removed Wazuh 4.x Manager API GET endpoints to Wazuh 5.x Indexer queries.
+
+        Returns None when the endpoint should proceed normally to the Wazuh 5.x Manager API.
+        """
+        if not self.is_v5 or method.upper() != "GET":
+            return None
+
+        params = kwargs.get("params") or {}
+        limit = int(params.get("limit", 100))
+
+        # Removed without direct Manager API replacement (YAML decoders / CDB lists)
+        if endpoint == "/decoders":
+            raise ValueError(
+                "The /decoders Manager API endpoint was removed in Wazuh 5.x "
+                "(decoders are now YAML assets managed by the Wazuh Engine)."
+            )
+        if endpoint == "/lists":
+            raise ValueError(
+                "The /lists (CDB lists) Manager API endpoint was removed in Wazuh 5.x."
+            )
+
+        # /rules -> OpenSearch Security Analytics Sigma rules
+        if endpoint == "/rules":
+            if not self._indexer_client:
+                raise IndexerNotConfiguredError(
+                    "Wazuh 5.x moved detection rules to OpenSearch Security Analytics. "
+                    "Set WAZUH_INDEXER_HOST to query rules."
+                )
+            return await self._indexer_client.get_security_analytics_rules(
+                limit=limit, query_text=params.get("search")
+            )
+
+        # /syscollector/{agent_id}/processes and /ports -> wazuh-states-inventory-*
+        m = re.fullmatch(r"/syscollector/([^/]+)/(processes|ports)", endpoint)
+        if m:
+            agent_id, kind = m.group(1), m.group(2)
+            if not self._indexer_client:
+                raise IndexerNotConfiguredError(
+                    f"Wazuh 5.x moved {kind} inventory to wazuh-states-inventory-{kind}-*. "
+                    "Set WAZUH_INDEXER_HOST to query inventory state."
+                )
+            if kind == "processes":
+                return await self._indexer_client.get_processes_state(agent_id, limit=limit)
+            return await self._indexer_client.get_ports_state(agent_id, limit=limit)
+
+        # /syscheck/{agent_id} -> wazuh-states-fim-*
+        m = re.fullmatch(r"/syscheck/([^/]+)", endpoint)
+        if m:
+            agent_id = m.group(1)
+            if not self._indexer_client:
+                raise IndexerNotConfiguredError(
+                    "Wazuh 5.x moved FIM state to wazuh-states-fim-*. "
+                    "Set WAZUH_INDEXER_HOST to query FIM state."
+                )
+            q_val = str(params.get("q", ""))
+            path = q_val[5:] if q_val.startswith("file=") else None
+            return await self._indexer_client.get_fim_state(agent_id, limit=limit, path=path)
+
+        # /sca/{agent_id} and /sca/{agent_id}/checks/{policy_id} -> wazuh-states-sca-*
+        m = re.fullmatch(r"/sca/([^/]+)(?:/checks/([^/]+))?", endpoint)
+        if m:
+            agent_id, policy_id = m.group(1), m.group(2)
+            if not self._indexer_client:
+                raise IndexerNotConfiguredError(
+                    "Wazuh 5.x moved SCA state to wazuh-states-sca-*. "
+                    "Set WAZUH_INDEXER_HOST to query SCA compliance state."
+                )
+            return await self._indexer_client.get_sca_state(agent_id, policy_id=policy_id, limit=limit)
+
+        return None
+
     @RetryConfig.WAZUH_API_RETRY
     async def _request_with_resilience(self, method: str, endpoint: str, **kwargs) -> Dict[str, Any]:
         """Execute request with circuit breaker and retry logic (idempotent methods only)."""
+        v5_response = await self._route_v5_request(method, endpoint, **kwargs)
+        if v5_response is not None:
+            return v5_response
         return await self._circuit_breaker._call(self._execute_request, method, endpoint, **kwargs)
 
     async def _request_no_retry(self, method: str, endpoint: str, **kwargs) -> Dict[str, Any]:

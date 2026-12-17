@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 ALERTS_INDEX = "wazuh-alerts-*"
 VULNERABILITY_INDEX = "wazuh-states-vulnerabilities-*"
 
+# Index / data stream patterns for Wazuh 5.x (Wazuh Common Schema)
+FINDINGS_INDEX_V5 = "wazuh-findings-v5-*"
+EVENTS_INDEX_V5 = "wazuh-events-v5-*"
+STATES_FIM_INDEX_V5 = "wazuh-states-fim-*"
+STATES_SCA_INDEX_V5 = "wazuh-states-sca-*"
+STATES_PORTS_INDEX_V5 = "wazuh-states-inventory-ports-*"
+STATES_PROCESSES_INDEX_V5 = "wazuh-states-inventory-processes-*"
+
 
 _QUOTED = re.compile(r'("[^"]*")')
 
@@ -60,6 +68,7 @@ class WazuhIndexerClient:
         timeout: int = 30,
         use_ssl: bool = True,
         ccs_prefix: str = "",
+        api_major_version: int = 4,
     ):
         # Detect scheme from the host prefix before stripping it; an explicit http://
         # prefix wins over use_ssl so an OpenSearch node served over plain HTTP works.
@@ -79,6 +88,26 @@ class WazuhIndexerClient:
         # Cross-Cluster Search: prefix index patterns with a remote cluster name
         # (e.g. "eu" → "eu:wazuh-alerts-*", "*" → all configured remote clusters)
         self.ccs_prefix = ccs_prefix.strip().rstrip(":") if ccs_prefix else ""
+        self.api_major_version = api_major_version
+
+    @property
+    def is_v5(self) -> bool:
+        """True when targeting a Wazuh 5.x Indexer (WCS data streams & state indices)."""
+        return self.api_major_version >= 5
+
+    @property
+    def alerts_index(self) -> str:
+        """Active alerts/findings index pattern for the configured Wazuh major version."""
+        return FINDINGS_INDEX_V5 if self.is_v5 else ALERTS_INDEX
+
+    @property
+    def timestamp_field(self) -> str:
+        """Primary timestamp field (@timestamp in WCS 5.x, timestamp in 4.x)."""
+        return "@timestamp" if self.is_v5 else "timestamp"
+
+    def set_api_major_version(self, major: int) -> None:
+        """Update the detected Wazuh major version (called after Manager API auto-detection)."""
+        self.api_major_version = major
 
     def _qualified(self, index: str) -> str:
         """Qualify an index pattern with the CCS remote-cluster prefix when configured."""
@@ -275,7 +304,7 @@ class WazuhIndexerClient:
         self,
         timestamp_start: str = "now-24h",
         timestamp_end: str = "now",
-        index: str = "wazuh-alerts-*",
+        index: Optional[str] = None,
         top_rules: int = 50,
         top_agents: int = 50,
     ) -> Dict[str, Any]:
@@ -285,13 +314,25 @@ class WazuhIndexerClient:
         total match count plus the top rules, severity levels, and agents for the window.
         Both ISO 8601 and OpenSearch date math (e.g. now-7d) are accepted for the bounds.
         """
+        target_index = index or self.alerts_index
+        if self.is_v5 and target_index == ALERTS_INDEX:
+            target_index = FINDINGS_INDEX_V5
+        ts_field = self.timestamp_field
         range_filter: Dict[str, str] = {}
         if timestamp_start:
             range_filter["gte"] = timestamp_start
         if timestamp_end:
             range_filter["lte"] = timestamp_end
         query: Dict[str, Any] = (
-            {"bool": {"must": [{"range": {"timestamp": range_filter}}]}} if range_filter else {"match_all": {}}
+            {"bool": {"must": [{"range": {ts_field: range_filter}}]}} if range_filter else {"match_all": {}}
+        )
+        level_field = "event.severity" if self.is_v5 else "rule.level"
+        rule_id_field = "wazuh.rule.id" if self.is_v5 else "rule.id"
+        agent_name_field = "wazuh.agent.name" if self.is_v5 else "agent.name"
+        rule_source = (
+            ["wazuh.rule.description", "wazuh.rule.name", "event.severity", "wazuh.rule.level"]
+            if self.is_v5
+            else ["rule.description", "rule.level"]
         )
         body = {
             "size": 0,
@@ -299,29 +340,34 @@ class WazuhIndexerClient:
             "query": query,
             "aggs": {
                 "by_rule": {
-                    "terms": {"field": "rule.id", "size": top_rules},
-                    "aggs": {"info": {"top_hits": {"size": 1, "_source": ["rule.description", "rule.level"]}}},
+                    "terms": {"field": rule_id_field, "size": top_rules},
+                    "aggs": {"info": {"top_hits": {"size": 1, "_source": rule_source}}},
                 },
-                "by_level": {"terms": {"field": "rule.level", "size": 20}},
-                "by_agent": {"terms": {"field": "agent.name", "size": top_agents}},
+                "by_level": {"terms": {"field": level_field, "size": 20}},
+                "by_agent": {"terms": {"field": agent_name_field, "size": top_agents}},
             },
         }
         if self._circuit_breaker is not None:
-            resp = await self._circuit_breaker._call(self._execute_body, index, body)
+            resp = await self._circuit_breaker._call(self._execute_body, target_index, body)
         else:
-            resp = await self._execute_body(index, body)
+            resp = await self._execute_body(target_index, body)
 
         aggs = resp.get("aggregations", {})
 
         def _rule_row(bucket: Dict[str, Any]) -> Dict[str, Any]:
             hits = bucket.get("info", {}).get("hits", {}).get("hits", [])
             source = (hits[0].get("_source") or {}) if hits else {}
-            rule = (source.get("rule") or {}) if isinstance(source, dict) else {}
+            rule = (
+                ((source.get("wazuh") or {}).get("rule") or {})
+                if self.is_v5 and isinstance(source, dict)
+                else ((source.get("rule") or {}) if isinstance(source, dict) else {})
+            )
+            event = (source.get("event") or {}) if isinstance(source, dict) else {}
             return {
                 "rule_id": bucket.get("key"),
                 "count": bucket.get("doc_count", 0),
-                "description": rule.get("description"),
-                "level": rule.get("level"),
+                "description": rule.get("description") or rule.get("name"),
+                "level": rule.get("level") if rule.get("level") is not None else event.get("severity"),
             }
 
         return {
@@ -375,15 +421,30 @@ class WazuhIndexerClient:
 
         if rule_id:
             # Exact match on a keyword field — term, not match (which would tokenize).
-            must_clauses.append({"term": {"rule.id": rule_id}})
+            rule_id_field = "wazuh.rule.id" if self.is_v5 else "rule.id"
+            must_clauses.append({"term": {rule_id_field: rule_id}})
 
         if agent_id:
-            must_clauses.append({"term": {"agent.id": agent_id}})
+            agent_id_field = "wazuh.agent.id" if self.is_v5 else "agent.id"
+            must_clauses.append({"term": {agent_id_field: agent_id}})
 
         if rule_groups:
-            # rule.groups is a keyword array — a terms query matches documents whose
-            # groups contain at least one of the requested values (OR semantics)
-            must_clauses.append({"terms": {"rule.groups": rule_groups}})
+            if self.is_v5:
+                must_clauses.append(
+                    {
+                        "bool": {
+                            "should": [
+                                {"terms": {"rule.category": rule_groups}},
+                                {"terms": {"event.category": rule_groups}},
+                            ],
+                            "minimum_should_match": 1,
+                        }
+                    }
+                )
+            else:
+                # rule.groups is a keyword array — a terms query matches documents whose
+                # groups contain at least one of the requested values (OR semantics)
+                must_clauses.append({"terms": {"rule.groups": rule_groups}})
 
         if level:
             # level is a minimum severity threshold (e.g. "10" means level >= 10).
@@ -394,15 +455,18 @@ class WazuhIndexerClient:
                 min_level = int(str(level).rstrip("+"))
             except (ValueError, TypeError):
                 raise ValueError(f"Invalid level filter {level!r}: expected a number like '10' or '10+'")
-            must_clauses.append({"range": {"rule.level": {"gte": min_level}}})
+            level_field = "event.severity" if self.is_v5 else "rule.level"
+            must_clauses.append({"range": {level_field: {"gte": min_level}}})
 
         if srcip:
             # IPs are exact-match keyword fields — term avoids false positives from
             # tokenizing on the dots (e.g. 192.168.1.1 matching 192.168.1.99).
-            must_clauses.append({"term": {"data.srcip": srcip}})
+            srcip_field = "source.ip" if self.is_v5 else "data.srcip"
+            must_clauses.append({"term": {srcip_field: srcip}})
 
         if dstip:
-            must_clauses.append({"term": {"data.dstip": dstip}})
+            dstip_field = "destination.ip" if self.is_v5 else "data.dstip"
+            must_clauses.append({"term": {dstip_field: dstip}})
 
         if timestamp_start or timestamp_end:
             time_range: Dict[str, str] = {}
@@ -410,7 +474,7 @@ class WazuhIndexerClient:
                 time_range["gte"] = timestamp_start
             if timestamp_end:
                 time_range["lte"] = timestamp_end
-            must_clauses.append({"range": {"timestamp": time_range}})
+            must_clauses.append({"range": {self.timestamp_field: time_range}})
 
         if query_text:
             # simple_query_string has a restricted, injection-safe grammar (no arbitrary
@@ -436,7 +500,9 @@ class WazuhIndexerClient:
             query = {"match_all": {}}
 
         # Use _search helper for consistent retry logic (sorted by timestamp desc)
-        result = await self._search(ALERTS_INDEX, query, size=limit, sort=[{"timestamp": {"order": "desc"}}])
+        result = await self._search(
+            self.alerts_index, query, size=limit, sort=[{self.timestamp_field: {"order": "desc"}}]
+        )
 
         # Transform to standard Wazuh format
         hits = result.get("hits", {})
@@ -452,19 +518,133 @@ class WazuhIndexerClient:
         }
 
     async def latest_fim_event(self, agent_id: str, path: str, event: str) -> Optional[Dict[str, Any]]:
-        """Most recent FIM alert of `event` type ("added"/"modified"/"deleted") for an exact path."""
-        query = {
-            "bool": {
-                "filter": [
-                    {"term": {"agent.id": agent_id}},
-                    {"term": {"syscheck.path": path}},
-                    {"term": {"syscheck.event": event}},
-                ]
+        """Most recent FIM alert/event of `event` type ("added"/"modified"/"deleted") for an exact path."""
+        if self.is_v5:
+            query = {
+                "bool": {
+                    "filter": [
+                        {"term": {"wazuh.agent.id": agent_id}},
+                        {"term": {"file.path": path}},
+                        {"term": {"event.action": event}},
+                    ]
+                }
             }
-        }
-        result = await self._search(ALERTS_INDEX, query, size=1, sort=[{"timestamp": {"order": "desc"}}])
+            result = await self._search(
+                EVENTS_INDEX_V5, query, size=1, sort=[{"@timestamp": {"order": "desc"}}]
+            )
+        else:
+            query = {
+                "bool": {
+                    "filter": [
+                        {"term": {"agent.id": agent_id}},
+                        {"term": {"syscheck.path": path}},
+                        {"term": {"syscheck.event": event}},
+                    ]
+                }
+            }
+            result = await self._search(ALERTS_INDEX, query, size=1, sort=[{"timestamp": {"order": "desc"}}])
         hits = result.get("hits", {}).get("hits", [])
         return (hits[0].get("_source") or {}) if hits else None
+
+    async def get_fim_state(
+        self, agent_id: str, limit: int = 100, path: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Query Wazuh 5.x FIM state index (wazuh-states-fim-*) for an agent."""
+        filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
+        if path:
+            filters.append({"term": {"file.path": path}})
+        result = await self._search(STATES_FIM_INDEX_V5, {"bool": {"filter": filters}}, size=limit)
+        hits = result.get("hits", {})
+        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return {
+            "data": {
+                "affected_items": items,
+                "total_affected_items": self._total_hits(hits, len(items)),
+                "total_failed_items": 0,
+                "failed_items": [],
+            }
+        }
+
+    async def get_sca_state(
+        self, agent_id: str, policy_id: Optional[str] = None, limit: int = 100
+    ) -> Dict[str, Any]:
+        """Query Wazuh 5.x SCA state index (wazuh-states-sca-*) for an agent."""
+        filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
+        if policy_id:
+            filters.append({"term": {"policy.id": policy_id}})
+        result = await self._search(STATES_SCA_INDEX_V5, {"bool": {"filter": filters}}, size=limit)
+        hits = result.get("hits", {})
+        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return {
+            "data": {
+                "affected_items": items,
+                "total_affected_items": self._total_hits(hits, len(items)),
+                "total_failed_items": 0,
+                "failed_items": [],
+            }
+        }
+
+    async def get_ports_state(self, agent_id: str, limit: int = 100) -> Dict[str, Any]:
+        """Query Wazuh 5.x open ports state index (wazuh-states-inventory-ports-*) for an agent."""
+        query = {"bool": {"filter": [{"term": {"wazuh.agent.id": agent_id}}]}}
+        result = await self._search(STATES_PORTS_INDEX_V5, query, size=limit)
+        hits = result.get("hits", {})
+        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return {
+            "data": {
+                "affected_items": items,
+                "total_affected_items": self._total_hits(hits, len(items)),
+                "total_failed_items": 0,
+                "failed_items": [],
+            }
+        }
+
+    async def get_processes_state(self, agent_id: str, limit: int = 100) -> Dict[str, Any]:
+        """Query Wazuh 5.x running processes state index (wazuh-states-inventory-processes-*) for an agent."""
+        query = {"bool": {"filter": [{"term": {"wazuh.agent.id": agent_id}}]}}
+        result = await self._search(STATES_PROCESSES_INDEX_V5, query, size=limit)
+        hits = result.get("hits", {})
+        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return {
+            "data": {
+                "affected_items": items,
+                "total_affected_items": self._total_hits(hits, len(items)),
+                "total_failed_items": 0,
+                "failed_items": [],
+            }
+        }
+
+    async def get_security_analytics_rules(
+        self, limit: int = 100, query_text: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Query OpenSearch Security Analytics Sigma rules (replaces Manager /rules in Wazuh 5.x)."""
+        await self._ensure_initialized()
+        url = f"{self.base_url}/_plugins/_security_analytics/rules/_search"
+        query: Dict[str, Any] = {"match_all": {}}
+        if query_text:
+            query = {
+                "simple_query_string": {
+                    "query": _to_simple_query_syntax(query_text.strip().lstrip("*?")),
+                    "default_operator": "AND",
+                    "lenient": True,
+                }
+            }
+        body: Dict[str, Any] = {"size": limit, "query": query}
+        response = await self.client.post(
+            url, params={"pre_packaged": "true"}, json=body, headers={"Content-Type": "application/json"}
+        )
+        response.raise_for_status()
+        result = response.json()
+        hits = result.get("hits", {})
+        rules = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return {
+            "data": {
+                "affected_items": rules,
+                "total_affected_items": self._total_hits(hits, len(rules)),
+                "total_failed_items": 0,
+                "failed_items": [],
+            }
+        }
 
     @staticmethod
     def _vulnerability_query(

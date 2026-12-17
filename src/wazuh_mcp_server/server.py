@@ -878,6 +878,7 @@ wazuh_config = WazuhConfig(
     wazuh_pass=config.WAZUH_PASS,
     wazuh_port=config.WAZUH_PORT,
     verify_ssl=config.wazuh_tls_verify,
+    wazuh_api_version=config.WAZUH_API_VERSION,
     # Wazuh Indexer settings (required for vulnerability tools in Wazuh 4.8.0+)
     wazuh_indexer_host=config.WAZUH_INDEXER_HOST if config.WAZUH_INDEXER_HOST else None,
     wazuh_indexer_port=config.WAZUH_INDEXER_PORT,

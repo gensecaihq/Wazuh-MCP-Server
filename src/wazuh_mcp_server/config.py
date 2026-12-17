@@ -161,6 +161,21 @@ def normalize_host(host: str) -> str:
     return host
 
 
+_API_VERSIONS = {"auto": "auto", "4": "4", "4.x": "4", "5": "5", "5.x": "5"}
+
+
+def normalize_api_version(raw: Optional[str]) -> str:
+    """WAZUH_API_VERSION -> 'auto' | '4' | '5'. Raises ConfigurationError on unknown values."""
+    value = (raw or "auto").strip().lower()
+    if value in _API_VERSIONS:
+        return _API_VERSIONS[value]
+    if value.startswith("4."):
+        return "4"
+    if value.startswith("5."):
+        return "5"
+    raise ConfigurationError(f"WAZUH_API_VERSION must be 'auto', '4', or '5', got '{raw}'")
+
+
 @dataclass
 class WazuhConfig:
     """Wazuh configuration settings."""
@@ -173,6 +188,7 @@ class WazuhConfig:
     # Optional settings with sensible defaults
     wazuh_port: int = 55000
     verify_ssl: Union[bool, str] = True  # httpx `verify`: bool or path to a CA bundle
+    wazuh_api_version: str = "auto"  # 'auto' (probe GET /), '4', or '5'
 
     # Indexer settings (optional)
     wazuh_indexer_host: Optional[str] = None
@@ -243,6 +259,7 @@ class WazuhConfig:
             wazuh_pass=password,
             wazuh_port=port,
             verify_ssl=verify_ssl,
+            wazuh_api_version=normalize_api_version(os.getenv("WAZUH_API_VERSION", "auto")),
             wazuh_indexer_host=normalized_indexer_host,
             wazuh_indexer_port=safe_int_env("WAZUH_INDEXER_PORT", "9200", min_val=1, max_val=65535),
             wazuh_indexer_user=os.getenv("WAZUH_INDEXER_USER"),
@@ -315,6 +332,7 @@ class ServerConfig:
     # certificate *safely*, point WAZUH_CA_BUNDLE at its PEM file instead.
     WAZUH_ALLOW_SELF_SIGNED: bool = False
     WAZUH_CA_BUNDLE: str = ""  # PEM file used to verify the Manager (and Indexer) certificate
+    WAZUH_API_VERSION: str = "auto"  # 'auto', '4', or '5'
 
     # Wazuh Indexer settings (Required for Wazuh 4.8.0+ vulnerability tools)
     WAZUH_INDEXER_HOST: str = ""
@@ -513,6 +531,7 @@ class ServerConfig:
             WAZUH_VERIFY_SSL=env_bool("WAZUH_VERIFY_SSL", True),
             WAZUH_ALLOW_SELF_SIGNED=env_bool("WAZUH_ALLOW_SELF_SIGNED", False),
             WAZUH_CA_BUNDLE=ca_bundle,
+            WAZUH_API_VERSION=normalize_api_version(os.getenv("WAZUH_API_VERSION", "auto")),
             # Wazuh Indexer settings (for vulnerability tools in Wazuh 4.8.0+)
             WAZUH_INDEXER_HOST=normalize_host(indexer_host_raw),
             WAZUH_INDEXER_PORT=validate_port(os.getenv("WAZUH_INDEXER_PORT", "9200"), "WAZUH_INDEXER_PORT"),
