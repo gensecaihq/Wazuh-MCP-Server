@@ -544,7 +544,12 @@ class WazuhIndexerClient:
             }
             result = await self._search(ALERTS_INDEX, query, size=1, sort=[{"timestamp": {"order": "desc"}}])
         hits = result.get("hits", {}).get("hits", [])
-        return (hits[0].get("_source") or {}) if hits else None
+        if not hits:
+            return None
+        source = hits[0].get("_source") or {}
+        if self.is_v5 and "timestamp" not in source and "@timestamp" in source:
+            source = {**source, "timestamp": source["@timestamp"]}
+        return source
 
     async def get_fim_state(
         self, agent_id: str, limit: int = 100, path: Optional[str] = None
@@ -568,17 +573,97 @@ class WazuhIndexerClient:
     async def get_sca_state(
         self, agent_id: str, policy_id: Optional[str] = None, limit: int = 100
     ) -> Dict[str, Any]:
-        """Query Wazuh 5.x SCA state index (wazuh-states-sca-*) for an agent."""
+        """Query Wazuh 5.x SCA state index (wazuh-states-sca-*) for an agent.
+
+        When policy_id is given (matching /sca/{agent_id}/checks/{policy_id}), returns
+        adapted check records with top-level `result`, `title`, `remediation`, etc.
+        When policy_id is omitted (matching /sca/{agent_id}), aggregates checks into
+        per-policy summaries with top-level `policy_id`, `name`, `pass`, `fail`,
+        `total_checks`, and `score`.
+        """
         filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
         if policy_id:
             filters.append({"term": {"policy.id": policy_id}})
-        result = await self._search(STATES_SCA_INDEX_V5, {"bool": {"filter": filters}}, size=limit)
-        hits = result.get("hits", {})
-        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+            result = await self._search(STATES_SCA_INDEX_V5, {"bool": {"filter": filters}}, size=limit)
+            hits = result.get("hits", {})
+            items = []
+            for hit in hits.get("hits", []):
+                src = hit.get("_source") or {}
+                chk = src.get("check") or {}
+                pol = src.get("policy") or {}
+                items.append(
+                    {
+                        **src,
+                        "policy_id": pol.get("id") or policy_id,
+                        "id": chk.get("id"),
+                        "title": chk.get("name"),
+                        "description": chk.get("description"),
+                        "rationale": chk.get("reason"),
+                        "remediation": chk.get("remediation"),
+                        "result": chk.get("result"),
+                        "compliance": chk.get("compliance"),
+                    }
+                )
+            return {
+                "data": {
+                    "affected_items": items,
+                    "total_affected_items": self._total_hits(hits, len(items)),
+                    "total_failed_items": 0,
+                    "failed_items": [],
+                }
+            }
+
+        # Policy summary aggregation across all checks for this agent
+        body: Dict[str, Any] = {
+            "size": 0,
+            "query": {"bool": {"filter": filters}},
+            "aggs": {
+                "by_policy": {
+                    "terms": {"field": "policy.id", "size": limit},
+                    "aggs": {
+                        "info": {"top_hits": {"size": 1, "_source": ["policy"]}},
+                        "by_result": {"terms": {"field": "check.result", "size": 10}},
+                    },
+                }
+            },
+        }
+        await self._ensure_initialized()
+        if self._circuit_breaker is not None:
+            resp = await self._circuit_breaker._call(self._execute_body, STATES_SCA_INDEX_V5, body)
+        else:
+            resp = await self._execute_body(STATES_SCA_INDEX_V5, body)
+
+        policies = []
+        for bucket in (resp.get("aggregations") or {}).get("by_policy", {}).get("buckets", []):
+            pid = bucket.get("key")
+            info_hits = bucket.get("info", {}).get("hits", {}).get("hits", [])
+            pol = ((info_hits[0].get("_source") or {}).get("policy") or {}) if info_hits else {}
+            res_counts = {
+                str(b.get("key", "")).lower(): b.get("doc_count", 0)
+                for b in bucket.get("by_result", {}).get("buckets", [])
+            }
+            passed = res_counts.get("passed", 0)
+            failed = res_counts.get("failed", 0)
+            not_applicable = res_counts.get("not applicable", 0) + res_counts.get("invalid", 0)
+            total_checks = bucket.get("doc_count", passed + failed + not_applicable)
+            scored_total = passed + failed
+            score = round((passed / scored_total) * 100, 2) if scored_total > 0 else 0.0
+            policies.append(
+                {
+                    "policy_id": pid,
+                    "name": pol.get("name") or pid,
+                    "description": pol.get("description"),
+                    "pass": passed,
+                    "fail": failed,
+                    "invalid": not_applicable,
+                    "total_checks": total_checks,
+                    "score": score,
+                }
+            )
         return {
             "data": {
-                "affected_items": items,
-                "total_affected_items": self._total_hits(hits, len(items)),
+                "affected_items": policies,
+                "total_affected_items": len(policies),
                 "total_failed_items": 0,
                 "failed_items": [],
             }
@@ -599,12 +684,30 @@ class WazuhIndexerClient:
             }
         }
 
-    async def get_processes_state(self, agent_id: str, limit: int = 100) -> Dict[str, Any]:
+    async def get_processes_state(
+        self, agent_id: str, limit: int = 100, pid: Optional[int] = None
+    ) -> Dict[str, Any]:
         """Query Wazuh 5.x running processes state index (wazuh-states-inventory-processes-*) for an agent."""
-        query = {"bool": {"filter": [{"term": {"wazuh.agent.id": agent_id}}]}}
+        filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
+        if pid is not None:
+            filters.append({"term": {"process.pid": pid}})
+        query = {"bool": {"filter": filters}}
         result = await self._search(STATES_PROCESSES_INDEX_V5, query, size=limit)
         hits = result.get("hits", {})
-        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        items = []
+        for hit in hits.get("hits", []):
+            src = hit.get("_source") or {}
+            proc = src.get("process") or {}
+            adapted = {**src}
+            if "pid" not in adapted and proc.get("pid") is not None:
+                adapted["pid"] = proc.get("pid")
+            if "name" not in adapted and proc.get("name") is not None:
+                adapted["name"] = proc.get("name")
+            if "state" not in adapted and proc.get("state") is not None:
+                adapted["state"] = proc.get("state")
+            if "cmd" not in adapted and proc.get("command_line") is not None:
+                adapted["cmd"] = proc.get("command_line")
+            items.append(adapted)
         return {
             "data": {
                 "affected_items": items,
@@ -615,7 +718,7 @@ class WazuhIndexerClient:
         }
 
     async def get_security_analytics_rules(
-        self, limit: int = 100, query_text: Optional[str] = None
+        self, limit: int = 100, offset: int = 0, query_text: Optional[str] = None
     ) -> Dict[str, Any]:
         """Query OpenSearch Security Analytics Sigma rules (replaces Manager /rules in Wazuh 5.x)."""
         await self._ensure_initialized()
@@ -629,7 +732,7 @@ class WazuhIndexerClient:
                     "lenient": True,
                 }
             }
-        body: Dict[str, Any] = {"size": limit, "query": query}
+        body: Dict[str, Any] = {"from": max(0, offset), "size": limit, "query": query}
         response = await self.client.post(
             url, params={"pre_packaged": "true"}, json=body, headers={"Content-Type": "application/json"}
         )

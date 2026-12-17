@@ -283,6 +283,25 @@ class WazuhClient:
         """True when targeting a Wazuh 5.x Manager and Indexer."""
         return self._api_major_version >= 5
 
+    async def _ensure_version_detected(self) -> None:
+        """Resolve WAZUH_API_VERSION=auto once before any version-dependent Manager or Indexer call."""
+        if self._api_version_detected:
+            return
+        async with self._init_lock:
+            if self._api_version_detected:
+                return
+            try:
+                if not self.client:
+                    await self.initialize()
+                else:
+                    if not self.token:
+                        await self._authenticate()
+                    await self._detect_api_version()
+            except Exception as e:
+                logger.debug(f"Auto version resolution skipped (defaulting to v4): {e}")
+            finally:
+                self._api_version_detected = True
+
     async def _detect_api_version(self) -> None:
         """Probe GET / to auto-detect Wazuh 4.x vs 5.x when WAZUH_API_VERSION=auto."""
         if self._api_version_detected or not self.client or not self.token:
@@ -390,6 +409,8 @@ class WazuhClient:
                 "  WAZUH_INDEXER_PASS=<indexer_password>\n"
                 "  WAZUH_INDEXER_PORT=9200 (optional, default: 9200)"
             )
+
+        await self._ensure_version_detected()
 
         return await self._indexer_client.get_alerts(
             limit=params.get("limit", 100),
@@ -726,7 +747,19 @@ class WazuhClient:
 
         Returns None when the endpoint should proceed normally to the Wazuh 5.x Manager API.
         """
-        if not self.is_v5 or method.upper() != "GET":
+        if method.upper() != "GET":
+            return None
+        # Only probe version on endpoints that actually differ between Wazuh 4.x and 5.x
+        is_v5_routed = (
+            endpoint in ("/decoders", "/lists", "/rules")
+            or endpoint.startswith("/syscollector/")
+            or endpoint.startswith("/syscheck/")
+            or endpoint.startswith("/sca/")
+        )
+        if not is_v5_routed:
+            return None
+        await self._ensure_version_detected()
+        if not self.is_v5:
             return None
 
         params = kwargs.get("params") or {}
@@ -750,8 +783,9 @@ class WazuhClient:
                     "Wazuh 5.x moved detection rules to OpenSearch Security Analytics. "
                     "Set WAZUH_INDEXER_HOST to query rules."
                 )
+            offset = int(params.get("offset", 0))
             return await self._indexer_client.get_security_analytics_rules(
-                limit=limit, query_text=params.get("search")
+                limit=limit, offset=offset, query_text=params.get("search")
             )
 
         # /syscollector/{agent_id}/processes and /ports -> wazuh-states-inventory-*
@@ -764,7 +798,12 @@ class WazuhClient:
                     "Set WAZUH_INDEXER_HOST to query inventory state."
                 )
             if kind == "processes":
-                return await self._indexer_client.get_processes_state(agent_id, limit=limit)
+                pid: Optional[int] = None
+                q_val = str(params.get("q", ""))
+                pid_match = re.search(r"(?:^|[;,])pid=(\d+)(?:$|[;,])", q_val)
+                if pid_match:
+                    pid = int(pid_match.group(1))
+                return await self._indexer_client.get_processes_state(agent_id, limit=limit, pid=pid)
             return await self._indexer_client.get_ports_state(agent_id, limit=limit)
 
         # /syscheck/{agent_id} -> wazuh-states-fim-*

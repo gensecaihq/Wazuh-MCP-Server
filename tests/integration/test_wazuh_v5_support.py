@@ -84,31 +84,95 @@ class TestWazuhIndexerV5:
     @pytest.mark.asyncio
     async def test_latest_fim_event_v5(self):
         indexer = WazuhIndexerClient(host="indexer.local", api_major_version=5)
-        indexer._search = AsyncMock(return_value={"hits": {"hits": [{"_source": {"file": {"path": "/etc/passwd"}}}]}})
+        indexer._search = AsyncMock(
+            return_value={
+                "hits": {
+                    "hits": [{"_source": {"@timestamp": "2026-12-16T01:02:03Z", "file": {"path": "/etc/passwd"}}}]
+                }
+            }
+        )
 
         hit = await indexer.latest_fim_event("001", "/etc/passwd", "modified")
-        assert hit == {"file": {"path": "/etc/passwd"}}
+        assert hit["file"] == {"path": "/etc/passwd"}
+        assert hit["timestamp"] == "2026-12-16T01:02:03Z"
         index_arg, query_arg = indexer._search.call_args.args[:2]
         assert index_arg == EVENTS_INDEX_V5
+        assert {"term": {"wazuh.agent.id": "001"}} in query_arg["bool"]["filter"]
         assert {"term": {"file.path": "/etc/passwd"}} in query_arg["bool"]["filter"]
         assert {"term": {"event.action": "modified"}} in query_arg["bool"]["filter"]
 
     @pytest.mark.asyncio
     async def test_state_queries(self):
         indexer = WazuhIndexerClient(host="indexer.local", api_major_version=5)
-        indexer._search = AsyncMock(return_value={"hits": {"total": {"value": 1}, "hits": [{"_source": {"ok": True}}]}})
+        indexer._search = AsyncMock(
+            return_value={
+                "hits": {
+                    "total": {"value": 1},
+                    "hits": [
+                        {
+                            "_source": {
+                                "process": {"pid": 4321, "name": "sshd", "state": "S", "command_line": "/usr/sbin/sshd"},
+                                "check": {"id": 100, "name": "Ensure SSH", "result": "passed"},
+                                "policy": {"id": "cis_ubuntu", "name": "CIS Ubuntu"},
+                            }
+                        }
+                    ],
+                }
+            }
+        )
 
         await indexer.get_fim_state("001", path="/etc/hosts")
         assert indexer._search.call_args.args[0] == STATES_FIM_INDEX_V5
 
-        await indexer.get_sca_state("001", policy_id="cis_ubuntu")
+        sca_checks = await indexer.get_sca_state("001", policy_id="cis_ubuntu")
         assert indexer._search.call_args.args[0] == STATES_SCA_INDEX_V5
+        assert sca_checks["data"]["affected_items"][0]["result"] == "passed"
+        assert sca_checks["data"]["affected_items"][0]["title"] == "Ensure SSH"
 
         await indexer.get_ports_state("001")
         assert indexer._search.call_args.args[0] == STATES_PORTS_INDEX_V5
 
-        await indexer.get_processes_state("001")
+        procs = await indexer.get_processes_state("001", pid=4321)
         assert indexer._search.call_args.args[0] == STATES_PROCESSES_INDEX_V5
+        assert {"term": {"process.pid": 4321}} in indexer._search.call_args.args[1]["bool"]["filter"]
+        assert procs["data"]["affected_items"][0]["pid"] == 4321
+        assert procs["data"]["affected_items"][0]["name"] == "sshd"
+
+    @pytest.mark.asyncio
+    async def test_sca_policy_summary_aggregation_v5(self):
+        indexer = WazuhIndexerClient(host="indexer.local", api_major_version=5)
+        indexer._initialized = True
+        indexer._execute_body = AsyncMock(
+            return_value={
+                "aggregations": {
+                    "by_policy": {
+                        "buckets": [
+                            {
+                                "key": "cis_ubuntu",
+                                "doc_count": 10,
+                                "info": {"hits": {"hits": [{"_source": {"policy": {"name": "CIS Ubuntu"}}}]}},
+                                "by_result": {
+                                    "buckets": [
+                                        {"key": "passed", "doc_count": 7},
+                                        {"key": "failed", "doc_count": 3},
+                                    ]
+                                },
+                            }
+                        ]
+                    }
+                }
+            }
+        )
+
+        res = await indexer.get_sca_state("001")
+        policies = res["data"]["affected_items"]
+        assert len(policies) == 1
+        assert policies[0]["policy_id"] == "cis_ubuntu"
+        assert policies[0]["name"] == "CIS Ubuntu"
+        assert policies[0]["pass"] == 7
+        assert policies[0]["fail"] == 3
+        assert policies[0]["total_checks"] == 10
+        assert policies[0]["score"] == 70.0
 
 
 class TestWazuhClientV5Routing:
@@ -149,8 +213,15 @@ class TestWazuhClientV5Routing:
         client._indexer_client.get_fim_state = AsyncMock(return_value=expected)
         client._indexer_client.get_sca_state = AsyncMock(return_value=expected)
 
-        assert await client._route_v5_request("GET", "/rules", params={"limit": 20}) == expected
-        assert await client._route_v5_request("GET", "/syscollector/001/processes", params={"limit": 10}) == expected
+        assert await client._route_v5_request("GET", "/rules", params={"limit": 20, "offset": 40}) == expected
+        client._indexer_client.get_security_analytics_rules.assert_awaited_with(
+            limit=20, offset=40, query_text=None
+        )
+        assert (
+            await client._route_v5_request("GET", "/syscollector/001/processes", params={"q": "pid=123", "limit": 1})
+            == expected
+        )
+        client._indexer_client.get_processes_state.assert_awaited_with("001", limit=1, pid=123)
         assert await client._route_v5_request("GET", "/syscollector/001/ports", params={"limit": 10}) == expected
         assert await client._route_v5_request("GET", "/syscheck/001", params={"q": "file=/etc/passwd"}) == expected
         assert await client._route_v5_request("GET", "/sca/001") == expected
