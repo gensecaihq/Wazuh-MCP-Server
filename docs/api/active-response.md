@@ -34,6 +34,8 @@ Conventions shared by all tools are described in the [tool reference overview](R
 
 Dispatch works the same on Wazuh 4.8.0 – 4.14.11; differences between agent versions are noted on the tools ([Wazuh Compatibility](../../WAZUH_COMPATIBILITY.md#differences-between-versions)).
 
+**Wazuh 5.x:** 5.0 removed `PUT /active-response`; active response runs only from Indexer monitors configured in the Wazuh dashboard. Every action and rollback tool except `wazuh_restart` returns an error on 5.x without sending anything. `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation` and `wazuh_check_user_status` also return an error, because 5.x records executions in the `wazuh-active-responses` data stream rather than in alerts; `wazuh_check_process` and `wazuh_check_file_quarantine` work. `wazuh_restart` restarts an agent with `PUT /agents/{id}/restart` as before, and the Manager with `PUT /cluster/restart` limited to the node the server is connected to.
+
 Every action and rollback tool except `wazuh_restart` sends `PUT /active-response` to the Manager API with the command, its arguments and the target agent list.
 
 **Not while an agent reloads.** An agent that is reloading its configuration (for example just after enrolment or a group change) can drop a command the Manager reports as delivered. Verify, and repeat if needed.

@@ -16,7 +16,7 @@ analyst ─► Open WebUI / LibreChat (MCP client) ──► vLLM or Ollama (mod
 | Hardware | Apple Silicon, consumer GPUs, CPU | NVIDIA/AMD datacenter or workstation GPUs |
 | Ops | Single binary | Container + GPU drivers |
 
-Works with Wazuh 4.8.0 – 4.14.11; see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+Works with Wazuh 4.8.0 – 4.14.11 and 5.0.0; see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
 
 ## vLLM (team / production)
 

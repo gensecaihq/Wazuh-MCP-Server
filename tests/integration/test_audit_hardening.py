@@ -21,7 +21,9 @@ from wazuh_mcp_server.config import WazuhConfig
 
 
 def _client():
-    return WazuhClient(WazuhConfig(wazuh_host="localhost", wazuh_user="u", wazuh_pass="p", verify_ssl=False))
+    return WazuhClient(
+        WazuhConfig(wazuh_host="localhost", wazuh_user="u", wazuh_pass="p", verify_ssl=False, wazuh_api_version="4")
+    )
 
 
 class TestActiveResponseFleetGuard:

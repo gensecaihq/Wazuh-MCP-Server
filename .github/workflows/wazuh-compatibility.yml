@@ -1,6 +1,6 @@
 name: Wazuh Compatibility
 
-# Fails when a new Wazuh 4.x release changes an API endpoint this server calls, or is newer
+# Fails when a new Wazuh 4.x or 5.x release changes an API endpoint this server calls, or is newer
 # than the range in WAZUH_COMPATIBILITY.md. Not run on pull requests: it depends on upstream.
 on:
   schedule:

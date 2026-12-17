@@ -1,6 +1,6 @@
 # Agents
 
-Tools in the `agents` toolset. All six read from the Wazuh Manager API and do not need the Indexer.
+Tools in the `agents` toolset. On Wazuh 4.x all seven read from the Wazuh Manager API and do not need the Indexer. On Wazuh 5.x the process, port and package inventories come from the Indexer (`wazuh-states-inventory-*`), because 5.0 removed the syscollector endpoints.
 
 | Tool | Purpose | Manager API endpoint |
 |------|---------|----------------------|
@@ -9,6 +9,7 @@ Tools in the `agents` toolset. All six read from the Wazuh Manager API and do no
 | [`check_agent_health`](#check_agent_health) | Status summary for one agent | `GET /agents` |
 | [`get_agent_processes`](#get_agent_processes) | Process inventory for one agent | `GET /syscollector/{agent_id}/processes` |
 | [`get_agent_ports`](#get_agent_ports) | Open-port inventory for one agent | `GET /syscollector/{agent_id}/ports` |
+| [`get_agent_packages`](#get_agent_packages) | Installed version of one package on one agent | `GET /syscollector/{agent_id}/packages` |
 | [`get_agent_configuration`](#get_agent_configuration) | Agent group configuration | `GET /agents`, `GET /groups/{group}/configuration` |
 
 Agent IDs are 1 to 5 digits and are zero-padded to three digits (`"3"` becomes `"003"`). Conventions shared by all tools are described in the [tool reference overview](README.md).
@@ -288,6 +289,64 @@ Agent Ports:
   },
   "message": "All selected items were returned",
   "error": 0
+}
+```
+
+---
+
+## get_agent_packages
+
+Returns the installed version of one package on one agent from the syscollector inventory, for
+checking whether an advisory applies to a host when there is no vulnerability finding for it.
+
+- **Scope:** `wazuh:read`
+- **Data source:** Manager API, `GET /syscollector/{agent_id}/packages` (Wazuh 4.x); Indexer,
+  `wazuh-states-inventory-packages` (Wazuh 5.x)
+
+### Parameters
+
+| Name | Type | Required | Default | Constraints |
+|------|------|----------|---------|-------------|
+| `agent_id` | string | yes | | Agent ID |
+| `package_name` | string | yes | | Exact name, case-sensitive, at most 256 printable characters |
+| `architecture` | string | no | all | Letters, digits, `_ . + -`, at most 32 characters |
+
+### Notes
+
+- `status` is `installed` when the inventory has the package and `not_found` when it doesn't.
+  A failed inventory query (no permission, agent unknown, Indexer down) is returned as an error,
+  not as `not_found`.
+- A package installed for more than one architecture (for example `libc6` amd64 and i386) is
+  listed once per architecture.
+- `version` is the full string the package manager reports, including the distribution revision.
+- `inventory_scan_time` is the newest syscollector scan time of the matches. The inventory is
+  periodic, so a package changed since then may not be reflected.
+- Names that only contain `package_name` (`bash-completion` for `bash`) are not returned.
+
+### Example
+
+Arguments:
+
+```json
+{"agent_id": "008", "package_name": "bash"}
+```
+
+Result:
+
+```text
+Agent Package:
+{
+  "data": {
+    "agent_id": "008",
+    "package_name": "bash",
+    "architecture": null,
+    "status": "installed",
+    "packages": [
+      {"name": "bash", "version": "5.1-6ubuntu1.1", "architecture": "amd64", "format": "deb", "vendor": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>"}
+    ],
+    "inventory_scan_time": "2026-12-15T09:12:44+00:00",
+    "note": "From the periodic syscollector inventory, not a live query of the host."
+  }
 }
 ```
 

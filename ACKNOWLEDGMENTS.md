@@ -17,6 +17,7 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 - **[@Karibusan](https://github.com/Karibusan)** — dependency fixes (#38).
 - **[@lwsinclair](https://github.com/lwsinclair)** — MseeP.ai listing (#9).
 - **[@markeclaudio](https://github.com/markeclaudio)** — OpenID Connect sign-in at an external identity provider (#123), the protected-target check on every IP-blocking tool (#124), guard-rails on destructive tools: confirmation, fleet-wide and Manager targets, quarantine paths (#125), session-store bounds (#126), and Manager TLS verification by default with `WAZUH_CA_BUNDLE` (#127).
+- **[@firstof9](https://github.com/firstof9)** — Wazuh 5.x support: the `WAZUH_API_VERSION` setting, auto-detection of the Wazuh version from the Manager, and the first routing of 5.x queries to the WCS indices on the Indexer (#163, carried into #164).
 - **[@MilkyWay88](https://github.com/MilkyWay88)** and **[@taylorwalton](https://github.com/taylorwalton)** — early pull requests on configuration, logging and packaging.
 
 ## Bug reports and discussions

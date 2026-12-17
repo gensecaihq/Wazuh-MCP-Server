@@ -36,7 +36,7 @@ def _session():
 def _client(protected=""):
     os.environ["WAZUH_PROTECTED_IPS"] = protected
     try:
-        return WazuhClient(WazuhConfig(wazuh_host="10.9.9.9", wazuh_user="u", wazuh_pass="p"))
+        return WazuhClient(WazuhConfig(wazuh_host="10.9.9.9", wazuh_user="u", wazuh_pass="p", wazuh_api_version="4"))
     finally:
         os.environ.pop("WAZUH_PROTECTED_IPS", None)
 

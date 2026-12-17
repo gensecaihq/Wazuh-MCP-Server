@@ -8,6 +8,7 @@
   {"id": "agent-health", "prompt": "Is agent 012 healthy?", "expect": ["check_agent_health"], "args": {"agent_id": "012"}},
   {"id": "agent-ports", "prompt": "What ports are open on agent 004?", "expect": ["get_agent_ports"], "args": {"agent_id": "004"}},
   {"id": "agent-processes", "prompt": "List running processes on agent 004.", "expect": ["get_agent_processes"], "args": {"agent_id": "004"}},
+  {"id": "agent-package", "prompt": "Which version of bash is installed on agent 008? I need to check it against the Shellshock advisory.", "expect": ["get_agent_packages"], "args": {"agent_id": "008", "package_name": "bash"}},
   {"id": "vulns-critical", "prompt": "What critical vulnerabilities do we have across the fleet?", "expect": ["get_wazuh_critical_vulnerabilities", "get_wazuh_vulnerabilities"]},
   {"id": "vulns-agent", "prompt": "Show high-severity vulnerabilities on agent 003.", "expect": ["get_wazuh_vulnerabilities"], "args": {"agent_id": "003", "severity": "high"}},
   {"id": "ioc-local", "prompt": "Have we seen the domain evil-updates.example anywhere in our alerts?", "expect": ["check_ioc_reputation", "analyze_security_threat", "search_security_events"]},

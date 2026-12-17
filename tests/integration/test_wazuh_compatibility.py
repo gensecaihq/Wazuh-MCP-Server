@@ -22,7 +22,7 @@ _spec.loader.exec_module(check_wazuh_api)
 
 
 def _client(handler):
-    client = WazuhClient(WazuhConfig(wazuh_host="localhost", wazuh_user="u", wazuh_pass="p"))
+    client = WazuhClient(WazuhConfig(wazuh_host="localhost", wazuh_user="u", wazuh_pass="p", wazuh_api_version="4"))
     client.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     client.token = "t"
     return client
@@ -93,7 +93,13 @@ async def test_manager_restart_status(status):
 async def test_vulnerability_without_under_evaluation():
     """The field does not exist before Wazuh 4.10."""
     client = WazuhClient(
-        WazuhConfig(wazuh_host="localhost", wazuh_user="u", wazuh_pass="p", wazuh_indexer_host="localhost")
+        WazuhConfig(
+            wazuh_host="localhost",
+            wazuh_user="u",
+            wazuh_pass="p",
+            wazuh_indexer_host="localhost",
+            wazuh_api_version="4",
+        )
     )
     source = {"vulnerability": {"id": "CVE-1", "severity": "High"}, "agent": {"id": "001"}, "package": {"name": "x"}}
 
@@ -118,15 +124,17 @@ class TestApiCheckTool:
         def shape(path):
             return re.sub(r"\{.*?\}(?=/|$)", "{}", path)
 
-        known = {(method.upper(), shape(path)) for method, path in check_wazuh_api.ENDPOINTS}
+        endpoints = {**check_wazuh_api.ENDPOINTS, **check_wazuh_api.ENDPOINTS_V5}
+        known = {(method.upper(), shape(path)) for method, path in endpoints}
         unknown = {(m, shape(p)) for m, p in calls if shape(p) not in self.UNUSED} - known
         assert not unknown
 
     def test_compatibility_document_lists_every_endpoint(self):
         text = (ROOT / "WAZUH_COMPATIBILITY.md").read_text(encoding="utf-8")
-        for method, path in check_wazuh_api.ENDPOINTS:
+        for method, path in {**check_wazuh_api.ENDPOINTS, **check_wazuh_api.ENDPOINTS_V5}:
             assert f"| `{method.upper()} {path}` |" in text, (method, path)
-        assert check_wazuh_api.documented_maximum()
+        assert check_wazuh_api.documented_maximum("4")
+        assert check_wazuh_api.documented_maximum("5")
 
     def _spec(self):
         paths = {}

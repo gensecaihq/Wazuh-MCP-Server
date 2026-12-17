@@ -1,6 +1,7 @@
 """Wazuh API client optimized for Wazuh 4.8.0 to 4.14.11 compatibility with latest features."""
 
 import asyncio
+import functools
 import ipaddress
 import json
 import logging
@@ -15,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from wazuh_mcp_server.api import wcs
 from wazuh_mcp_server.api.wazuh_indexer import IndexerNotConfiguredError, WazuhIndexerClient
 from wazuh_mcp_server.config import TLS_FAILURE_HINT, WazuhConfig, env_bool, tls_verify
 from wazuh_mcp_server.resilience import CircuitBreaker, CircuitBreakerConfig, RetryConfig
@@ -186,6 +188,24 @@ def _retry_after_seconds(value: Optional[str], default: int = 30) -> int:
         return default
 
 
+# After a failed version probe, wait this long before probing again (meanwhile 4.x is assumed)
+VERSION_PROBE_RETRY_SECONDS = 60
+
+
+def _major_version(api_version: Any) -> Optional[int]:
+    """Major version from GET /'s api_version ("4.14.11", "v5.0.0"), None if unreadable."""
+    match = re.match(r"v?(\d+)\.", str(api_version or "").strip())
+    return int(match.group(1)) if match else None
+
+
+class WazuhV5Unsupported(ValueError):
+    """A Manager API feature that Wazuh 5.0 removed and has no replacement this server can use."""
+
+
+class WazuhVersionUnknown(ConnectionError):
+    """The Wazuh version could not be read, and the answer depends on it."""
+
+
 class WazuhClient:
     """Simplified Wazuh API client with rate limiting, circuit breaker, and retry logic."""
 
@@ -199,6 +219,14 @@ class WazuhClient:
         # concurrent first requests each call initialize(), which aclose()s and
         # replaces an httpx client another request may be mid-flight on.
         self._init_lock = asyncio.Lock()
+        # Wazuh major version: fixed by WAZUH_API_VERSION=4/5, else read from GET / once.
+        # A failed read is retried after VERSION_PROBE_RETRY_SECONDS rather than remembered,
+        # so a Manager that was down at startup is not treated as 4.x for good.
+        self._configured_major: Optional[int] = {"4": 4, "5": 5}.get(str(getattr(config, "wazuh_api_version", "auto")))
+        self._detected_major: Optional[int] = None
+        self._version_probed_at: Optional[float] = None
+        self._version_lock = asyncio.Lock()
+        self._local_node: Optional[str] = None
         # Rate limiting with O(1) deque operations
         self._rate_limiter = asyncio.Semaphore(config.max_connections)
         self._request_times: deque = deque(maxlen=200)  # Pre-sized deque for efficiency
@@ -258,6 +286,7 @@ class WazuhClient:
                 timeout=config.request_timeout_seconds,
                 use_ssl=getattr(config, "wazuh_indexer_ssl", True),
             )
+            self._indexer_client.set_version_resolver(functools.partial(self.api_major_version, strict=True))
             logger.info(f"WazuhIndexerClient configured for {config.wazuh_indexer_host}:{config.wazuh_indexer_port}")
         else:
             logger.warning(
@@ -284,6 +313,8 @@ class WazuhClient:
             ),
         )
         await self._authenticate()
+        # The version is read on first use, not here: api_major_version() sends a request, and a
+        # request on a fresh client lands here under _init_lock, so probing here would deadlock.
 
         # Initialize indexer client if configured
         if self._indexer_client:
@@ -292,6 +323,65 @@ class WazuhClient:
                 logger.info("Wazuh Indexer client initialized successfully")
             except Exception as e:
                 logger.warning(f"Wazuh Indexer initialization failed: {e}")
+
+    async def api_major_version(self, strict: bool = False) -> int:
+        """Wazuh major version of the Manager (4 or 5).
+
+        While it cannot be read this is 4, or, with strict, WazuhVersionUnknown: for the Indexer
+        queries, where guessing 4.x on a 5.x deployment would search indices that don't exist
+        and report "no alerts" instead of an error.
+        """
+        if self._configured_major is not None:
+            return self._configured_major
+        if self._detected_major is not None:
+            return self._detected_major
+        async with self._version_lock:
+            recent = (
+                self._version_probed_at is not None
+                and time.monotonic() - self._version_probed_at < VERSION_PROBE_RETRY_SECONDS
+            )
+            if self._detected_major is None and not recent:
+                self._version_probed_at = time.monotonic()
+                try:
+                    info = (await self._request("GET", "/")).get("data") or {}
+                    # A Manager that answers without api_version predates the field: 4.x
+                    self._detected_major = _major_version(info.get("api_version")) or 4
+                    logger.info(f"Wazuh Manager API version {info.get('api_version')}")
+                except Exception as e:
+                    logger.warning(
+                        f"Could not read the Wazuh version from GET / ({e}); assuming 4.x and retrying in "
+                        f"{VERSION_PROBE_RETRY_SECONDS}s. Set WAZUH_API_VERSION to skip detection."
+                    )
+        if self._detected_major is None and strict:
+            raise WazuhVersionUnknown(
+                "Could not read the Wazuh version from the Manager (GET /), and this query differs between "
+                "Wazuh 4.x and 5.x. Retried every "
+                f"{VERSION_PROBE_RETRY_SECONDS}s; set WAZUH_API_VERSION (or api_version in clusters.json) to skip it."
+            )
+        return self._detected_major or 4
+
+    async def is_v5(self) -> bool:
+        """True when the Manager is Wazuh 5.x."""
+        return await self.api_major_version() >= 5
+
+    def _require_indexer_v5(self, what: str) -> WazuhIndexerClient:
+        """The Indexer client, which Wazuh 5.x needs for `what` (the Manager API no longer has it)."""
+        if not self._indexer_client:
+            raise IndexerNotConfiguredError(
+                f"Wazuh 5.x serves {what} from the Wazuh Indexer only. Set WAZUH_INDEXER_HOST, "
+                "WAZUH_INDEXER_USER and WAZUH_INDEXER_PASS."
+            )
+        return self._indexer_client
+
+    async def _cluster_node(self) -> str:
+        """Name of the node this API runs on (GET /cluster/local/info), for /cluster/{node_id}/*."""
+        if self._local_node is None:
+            items = (await self._request("GET", "/cluster/local/info")).get("data", {}).get("affected_items") or []
+            node = (items[0] or {}).get("node") if items else None
+            if not node:
+                raise ValueError("GET /cluster/local/info did not name the local node")
+            self._local_node = str(node)
+        return self._local_node
 
     async def _authenticate(self):
         """Authenticate with Wazuh API."""
@@ -430,6 +520,12 @@ class WazuhClient:
 
     async def search_logs(self, **params) -> Dict[str, Any]:
         """Search logs with advanced filtering capabilities."""
+        return await self._manager_logs(params)
+
+    async def _manager_logs(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """GET /manager/logs, which Wazuh 5.x serves per node as GET /cluster/{node_id}/logs."""
+        if await self.is_v5():
+            return await self._request("GET", f"/cluster/{await self._cluster_node()}/logs", params=params)
         return await self._request("GET", "/manager/logs", params=params)
 
     async def _get_cached(self, cache_key: str, endpoint: str, **kwargs) -> Dict[str, Any]:
@@ -472,16 +568,27 @@ class WazuhClient:
         """Get Wazuh detection rules (cached for 5 minutes)."""
         # Use caching for rules as they rarely change
         cache_key = f"rules:{sorted(params.items()) if params else 'all'}"
+        if await self.is_v5():
+            raise WazuhV5Unsupported("GET /rules was removed in Wazuh 5.0; rules are in the Indexer's content manager")
         return await self._get_cached(cache_key, "/rules", params=params)
 
     async def get_decoders(self, **params) -> Dict[str, Any]:
         """Get Wazuh log decoders (cached for 5 minutes)."""
         # Use caching for decoders as they rarely change
         cache_key = f"decoders:{sorted(params.items()) if params else 'all'}"
+        if await self.is_v5():
+            raise WazuhV5Unsupported("GET /decoders was removed in Wazuh 5.0")
         return await self._get_cached(cache_key, "/decoders", params=params)
 
     async def execute_active_response(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Execute active response command on agents (4.8+ removed 'custom' parameter)."""
+        if await self.is_v5():
+            # Refuse before any target handling: nothing is dispatched on 5.x
+            raise WazuhV5Unsupported(
+                "Wazuh 5.0 removed PUT /active-response. Active responses now run from Alerting monitors "
+                "on the Wazuh Indexer (Active response monitor type), configured in the Wazuh dashboard; "
+                "this server cannot dispatch them on Wazuh 5.x."
+            )
         # Note: 'custom' parameter was removed in Wazuh 4.8.0
         # Ensure data dict doesn't contain deprecated 'custom' parameter
         if "custom" in data:
@@ -581,10 +688,14 @@ class WazuhClient:
 
     async def get_cdb_lists(self, **params) -> Dict[str, Any]:
         """Get CDB lists."""
+        if await self.is_v5():
+            raise WazuhV5Unsupported("GET /lists was removed in Wazuh 5.0")
         return await self._request("GET", "/lists", params=params)
 
     async def get_manager_stats(self, **params) -> Dict[str, Any]:
         """Get manager statistics."""
+        if await self.is_v5():
+            return await self.get_wazuh_statistics()
         return await self._request("GET", "/manager/stats", params=params)
 
     async def get_cti_data(self, cve_id: str) -> Dict[str, Any]:
@@ -990,11 +1101,66 @@ class WazuhClient:
 
     async def get_agent_processes(self, agent_id: str, limit: int) -> Dict[str, Any]:
         """Get agent processes."""
+        if await self.is_v5():
+            return await self._require_indexer_v5("process inventory").get_inventory("processes", agent_id, limit)
         return await self._request("GET", f"/syscollector/{agent_id}/processes", params={"limit": limit})
 
     async def get_agent_ports(self, agent_id: str, limit: int) -> Dict[str, Any]:
         """Get agent ports."""
+        if await self.is_v5():
+            return await self._require_indexer_v5("port inventory").get_inventory("ports", agent_id, limit)
         return await self._request("GET", f"/syscollector/{agent_id}/ports", params={"limit": limit})
+
+    async def get_agent_packages(
+        self, agent_id: str, package_name: str, architecture: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Installed versions of one package on one agent, from the syscollector inventory.
+
+        `package_name` is matched exactly (case-sensitive), as package managers name packages.
+        Every architecture installed is returned (e.g. libc6 amd64 and i386) unless one is given.
+        A failed inventory query raises; an empty match is reported as not_found.
+        """
+        if await self.is_v5():
+            filters = {"package.name": package_name}
+            if architecture:
+                filters["package.architecture"] = architecture
+            result = await self._require_indexer_v5("package inventory").get_inventory(
+                "packages", agent_id, limit=100, filters=filters
+            )
+        else:
+            params: Dict[str, Any] = {"name": package_name, "limit": 100}
+            if architecture:
+                params["architecture"] = architecture
+            result = await self._request("GET", f"/syscollector/{agent_id}/packages", params=params)
+        packages = [
+            p
+            for p in (result.get("data", {}).get("affected_items") or [])
+            if p.get("name") == package_name and (not architecture or p.get("architecture") == architecture)
+        ]
+        scan_times = [t for t in ((p.get("scan") or {}).get("time") for p in packages) if t]
+        return {
+            "data": {
+                "agent_id": agent_id,
+                "package_name": package_name,
+                "architecture": architecture,
+                "status": "installed" if packages else "not_found",
+                "packages": [
+                    {
+                        k: p.get(k)
+                        for k in ("name", "version", "architecture", "format", "vendor", "description")
+                        if p.get(k) is not None
+                    }
+                    for p in packages
+                ],
+                "inventory_scan_time": max(scan_times) if scan_times else None,
+                "note": (
+                    "From the periodic syscollector inventory, not a live query of the host."
+                    if packages
+                    else "No package with this exact name in the agent's inventory. Names are case-sensitive; "
+                    "the inventory may also be incomplete if syscollector has not finished a scan."
+                ),
+            }
+        }
 
     async def get_agent_configuration(self, agent_id: str) -> Dict[str, Any]:
         """Get agent configuration by fetching agent info and its group config."""
@@ -1082,7 +1248,9 @@ class WazuhClient:
         alerts, occurrences, truncated = self._alerts_and_total(result)
         max_level = 0
         for alert in alerts:
-            level = (alert.get("rule") or {}).get("level", 0)
+            rule = alert.get("rule") or {}
+            # A 5.x severity carries the top level of its band; rate it by the band (medium is 7-11)
+            level = wcs.SEVERITY_RISK_LEVELS.get(rule.get("severity"), rule.get("level"))
             if isinstance(level, int) and level > max_level:
                 max_level = level
         risk = "high" if max_level >= 10 else "medium" if max_level >= 5 else "low"
@@ -1220,7 +1388,7 @@ class WazuhClient:
         try:
             active_agents = [a for a in items if a.get("status") == "active"]
             if active_agents:
-                sca = await self._request("GET", f"/sca/{active_agents[0].get('id')}")
+                sca = await self._sca_policies(active_agents[0].get("id"))
                 sca_items = sca.get("data", {}).get("affected_items", [])
                 if sca_items:
                     scores = [p.get("score", 0) for p in sca_items if isinstance(p.get("score"), (int, float))]
@@ -1417,8 +1585,11 @@ class WazuhClient:
                 alerts, total_alerts, truncated = self._alerts_and_total(alerts_result)
                 level_dist: Dict[str, int] = {}
                 for a in alerts:
-                    lvl = (a.get("rule") or {}).get("level", 0)
-                    bucket = "critical" if lvl >= 12 else "high" if lvl >= 10 else "medium" if lvl >= 7 else "low"
+                    rule = a.get("rule") or {}
+                    lvl = rule.get("level") or 0
+                    bucket = wcs.SEVERITY_BUCKETS.get(rule.get("severity")) or (
+                        "critical" if lvl >= 12 else "high" if lvl >= 10 else "medium" if lvl >= 7 else "low"
+                    )
                     level_dist[bucket] = level_dist.get(bucket, 0) + 1
                 report["sections"]["alerts"] = {
                     "total": total_alerts,
@@ -1456,7 +1627,7 @@ class WazuhClient:
                 sca_scores = []
                 for ag in agent_list[:3]:
                     try:
-                        sca = await self._request("GET", f"/sca/{ag.get('id')}")
+                        sca = await self._sca_policies(ag.get("id"))
                         sca_items = sca.get("data", {}).get("affected_items", [])
                         scores = [p.get("score", 0) for p in sca_items if isinstance(p.get("score"), (int, float))]
                         avg = int(sum(scores) / len(scores)) if scores else 0
@@ -1520,7 +1691,7 @@ class WazuhClient:
 
         if agent_id:
             try:
-                result = await self._request("GET", f"/sca/{agent_id}")
+                result = await self._sca_policies(agent_id)
                 sca_items = result.get("data", {}).get("affected_items", [])
                 return self._format_compliance_result(
                     framework, keywords, [{"agent_id": agent_id, "sca_items": sca_items}]
@@ -1539,7 +1710,7 @@ class WazuhClient:
         for agent in agents[:5]:
             aid = agent.get("id")
             try:
-                sca = await self._request("GET", f"/sca/{aid}")
+                sca = await self._sca_policies(aid)
                 agent_sca_data.append(
                     {
                         "agent_id": aid,
@@ -1651,9 +1822,18 @@ class WazuhClient:
     # ISO 27001:2022 Compliance Tools
     # =========================================================================
 
+    async def _sca_policies(self, agent_id: str) -> Dict[str, Any]:
+        """GET /sca/{agent_id}: policy results, from wazuh-states-sca on Wazuh 5.x."""
+        if await self.is_v5():
+            return await self._require_indexer_v5("SCA results").get_sca_policies(agent_id)
+        return await self._request("GET", f"/sca/{agent_id}")
+
     async def get_sca_policy_checks(self, agent_id: str, policy_id: str) -> Dict[str, Any]:
         """Get individual SCA checks for a specific policy on an agent."""
-        result = await self._request("GET", f"/sca/{agent_id}/checks/{policy_id}")
+        if await self.is_v5():
+            result = await self._require_indexer_v5("SCA results").get_sca_checks(agent_id, policy_id)
+        else:
+            result = await self._request("GET", f"/sca/{agent_id}/checks/{policy_id}")
         checks = result.get("data", {}).get("affected_items", [])
         passed = [c for c in checks if c.get("result") == "passed"]
         failed = [c for c in checks if c.get("result") == "failed"]
@@ -1712,7 +1892,7 @@ class WazuhClient:
             "%Y-%m-%dT%H:%M:%SZ"
         )
         alerts_coro = self.get_alerts(limit=500, timestamp_start=_iso_window_start, agent_id=agent_id)
-        stats_coro = self._request("GET", "/manager/stats/analysisd")
+        stats_coro = self.get_log_collector_stats()
 
         agents_res, alerts_res, stats_res = await asyncio.gather(
             _safe(agents_coro, {}),
@@ -1728,7 +1908,7 @@ class WazuhClient:
         for ag in agents[:5]:
             aid = ag.get("id")
             try:
-                sca = await self._request("GET", f"/sca/{aid}")
+                sca = await self._sca_policies(aid)
                 sca_results.append(
                     {
                         "agent_id": aid,
@@ -2063,7 +2243,7 @@ class WazuhClient:
                         items = agents_res.get("data", {}).get("affected_items", [])
                         target = items[0].get("id") if items else None
                     if target:
-                        sca_res = await self._request("GET", f"/sca/{target}")
+                        sca_res = await self._sca_policies(target)
                         sca_items = sca_res.get("data", {}).get("affected_items", [])
                         kws = ctrl["sca_keywords"]
                         relevant = [
@@ -2168,7 +2348,7 @@ class WazuhClient:
                     }
 
                 elif source == "stats":
-                    stats_res = await self._request("GET", "/manager/stats/analysisd")
+                    stats_res = await self.get_log_collector_stats()
                     block["evidence"] = {"analysisd_stats": stats_res.get("data", {})}
 
             except Exception as e:
@@ -2338,11 +2518,18 @@ class WazuhClient:
         }
 
     async def get_wazuh_statistics(self) -> Dict[str, Any]:
-        """Get Wazuh statistics."""
+        """Get Wazuh statistics (5.x: daemon statistics of the local node)."""
+        if await self.is_v5():
+            return await self._request("GET", f"/cluster/{await self._cluster_node()}/daemons/stats")
         return await self._request("GET", "/manager/stats")
 
     async def get_weekly_stats(self) -> Dict[str, Any]:
         """Get weekly statistics."""
+        if await self.is_v5():
+            raise WazuhV5Unsupported(
+                "Wazuh 5.0 removed GET /manager/stats/weekly; alert history is in the Indexer "
+                "(use get_alerts_aggregated with a 7-day window)."
+            )
         return await self._request("GET", "/manager/stats/weekly")
 
     async def get_cluster_health(self) -> Dict[str, Any]:
@@ -2411,6 +2598,12 @@ class WazuhClient:
             if current_time - cached_time < self._cache_ttl:
                 return cached_data
 
+        if await self.is_v5():
+            # 5.0 removed GET /rules; the ruleset is in the Indexer (wazuh-threatintel-rules)
+            summary = await self._require_indexer_v5("the detection ruleset").get_rules_summary()
+            self._cache[cache_key] = (current_time, summary)
+            return summary
+
         # /rules pages at 500; a stock ruleset has several thousand rules. Reading one page
         # reported "total_rules: 500" with level/group stats from that slice.
         rules: list = []
@@ -2444,11 +2637,16 @@ class WazuhClient:
         return summary
 
     async def get_remoted_stats(self) -> Dict[str, Any]:
-        """Get remoted statistics."""
+        """Get remoted statistics (5.x: the local node's daemon statistics, which include remoted)."""
+        if await self.is_v5():
+            return await self.get_wazuh_statistics()
         return await self._request("GET", "/manager/stats/remoted")
 
     async def get_log_collector_stats(self) -> Dict[str, Any]:
-        """Get analysis daemon statistics."""
+        """Get analysis daemon statistics (5.x: the local node's daemon statistics)."""
+        if await self.is_v5():
+            # analysisd was replaced by the engine; its counters are in the node's daemon stats
+            return await self.get_wazuh_statistics()
         return await self._request("GET", "/manager/stats/analysisd")
 
     async def search_manager_logs(self, query: str, limit: int) -> Dict[str, Any]:
@@ -2459,12 +2657,12 @@ class WazuhClient:
         which is what LLM callers typically pass.
         """
         params = {"search": query, "limit": limit}
-        return await self._request("GET", "/manager/logs", params=params)
+        return await self._manager_logs(params)
 
     async def get_manager_error_logs(self, limit: int) -> Dict[str, Any]:
         """Get manager error logs."""
         params = {"level": "error", "limit": limit}
-        return await self._request("GET", "/manager/logs", params=params)
+        return await self._manager_logs(params)
 
     async def validate_connection(self) -> Dict[str, Any]:
         """Validate Wazuh connection."""
@@ -2750,12 +2948,33 @@ class WazuhClient:
     async def restart_service(self, target: str) -> Dict[str, Any]:
         """Restart Wazuh agent or manager."""
         if target == "manager":
+            if await self.is_v5():
+                # 5.0 removed PUT /manager/restart; restart this API's node only
+                return await self._request("PUT", "/cluster/restart", params={"nodes_list": await self._cluster_node()})
             return await self._request("PUT", "/manager/restart")
         return await self._request("PUT", f"/agents/{target}/restart")
 
     # =========================================================================
     # Verification Tools
     # =========================================================================
+
+    async def _refuse_ar_history_on_v5(self) -> None:
+        """The wazuh_check_* tools read 4.x active-response alerts, which 5.x findings don't contain.
+
+        Answering "not blocked" from an empty search would be a false all-clear, so refuse.
+        """
+        try:
+            v5 = await self.api_major_version(strict=True) >= 5
+        except WazuhVersionUnknown:
+            if not self._indexer_client:
+                raise
+            v5 = await self._indexer_client._is_v5()  # the indices tell while the Manager can't
+        if v5:
+            raise WazuhV5Unsupported(
+                "On Wazuh 5.x active-response executions are recorded in the wazuh-active-responses data "
+                "stream, not in alerts; this check does not read it yet. Verify in the Wazuh dashboard "
+                "(Active responses) or on the host."
+            )
 
     async def check_blocked_ip(self, ip_address: str, agent_id: str = None, window: str = "now-24h") -> Dict[str, Any]:
         """Check whether an IP was recently blocked, via active-response alerts on the Indexer.
@@ -2767,6 +2986,7 @@ class WazuhClient:
         nothing and reported a blocked IP as not blocked. Bounded to a recent window so a block
         that already expired long ago isn't reported as still active.
         """
+        await self._refuse_ar_history_on_v5()
         if not self._indexer_client:
             raise IndexerNotConfiguredError()
         # Same canonical form the block tools send (::ffff:1.2.3.4 is blocked as 1.2.3.4)
@@ -2792,6 +3012,7 @@ class WazuhClient:
 
     async def check_agent_isolation(self, agent_id: str) -> Dict[str, Any]:
         """Check agent isolation status by examining agent connectivity and alert history."""
+        await self._refuse_ar_history_on_v5()
         result = await self._request("GET", "/agents", params={"agents_list": agent_id, "select": "id,name,status"})
         agents = result.get("data", {}).get("affected_items", [])
         if not agents:
@@ -2833,9 +3054,14 @@ class WazuhClient:
         """Check if a process is still running on an agent (syscollector inventory)."""
         # Query the specific PID rather than paging the first 500 processes — on a busy host a
         # still-running target beyond the first page would otherwise be reported as killed.
-        result = await self._request(
-            "GET", f"/syscollector/{agent_id}/processes", params={"q": f"pid={int(process_id)}", "limit": 1}
-        )
+        if await self.is_v5():
+            result = await self._require_indexer_v5("process inventory").get_inventory(
+                "processes", agent_id, limit=1, filters={"process.pid": int(process_id)}
+            )
+        else:
+            result = await self._request(
+                "GET", f"/syscollector/{agent_id}/processes", params={"q": f"pid={int(process_id)}", "limit": 1}
+            )
         processes = result.get("data", {}).get("affected_items", [])
         running = any(str(p.get("pid")) == str(process_id) for p in processes)
         # Syscollector is a periodic inventory, not live — surface the scan time so the caller
@@ -2853,6 +3079,7 @@ class WazuhClient:
 
     async def check_user_status(self, agent_id: str, username: str) -> Dict[str, Any]:
         """Check user account status by searching active response alerts via Elasticsearch."""
+        await self._refuse_ar_history_on_v5()
         disable_evidence = False
         enable_evidence = False
         if self._indexer_client:
@@ -2913,6 +3140,8 @@ class WazuhClient:
         # Without the Indexer, only presence in the FIM database is knowable. The path goes into
         # Wazuh's q filter, where , ; ( ) are operators — refuse them rather than let a path
         # widen the query to other files.
+        if await self.is_v5():
+            self._require_indexer_v5("FIM data")
         if any(c in file_path for c in ",;()"):
             raise ValueError("file_path contains , ; ( or ) — checking it needs the Indexer (WAZUH_INDEXER_HOST)")
         result = await self._request("GET", f"/syscheck/{agent_id}", params={"q": f"file={file_path}"})

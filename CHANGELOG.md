@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Wazuh 5.0 support.** The server reads the Wazuh version from the Manager (`GET /`) and, on 5.x, queries the 5.0 data model: alerts come from the WCS findings (`wazuh-findings-v5*`), and processes, ports, packages, FIM, SCA and the ruleset come from the Indexer's state indices, since 5.0 removed those Manager endpoints. Logs, statistics and manager restart use the `/cluster/{node_id}/*` endpoints. Tools return the same shapes as on 4.x; 5.x rule severities are mapped to 4.x levels so level filters keep their meaning. Active-response tools are refused on 5.x without dispatching anything, because 5.0 has no API for them. New `WAZUH_API_VERSION` (`auto`, `4`, `5`) and per-cluster `api_version` skip the detection. Checked against the published 5.0.0 API specification and index templates, not yet against a live 5.0 deployment. Builds on #163 by [@firstof9](https://github.com/firstof9). See [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md#wazuh-5x).
+- **`get_agent_packages`** (#161): the installed version of one package on one agent, with architecture and inventory scan time, matched by exact name. Reports `installed` or `not_found`; a failed inventory query is an error.
+- `tools/check_wazuh_api.py` checks 5.x releases against the endpoints the server uses on 5.x, and the weekly workflow flags new 5.x releases.
+
 ### Documentation
 - The README and guides state the supported Wazuh range (4.8.0 – 4.14.11) and link to the differences between versions. The configuration reference no longer says Wazuh 4.8 removed an `/alerts` endpoint from the Manager; there was none to remove.
 

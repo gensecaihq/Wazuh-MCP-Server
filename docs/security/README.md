@@ -305,7 +305,7 @@ image runs Python 3.13, whose default TLS context applies strict X.509 checks: t
 
 Create a dedicated Manager API user rather than using the built-in admin account. The Manager
 API actions the server uses (from the `x-rbac-actions` of each endpoint in the Wazuh API
-specification, the same from 4.8.0 to 4.14.11):
+specification, the same from 4.8.0 to 4.14.11; for 5.x see below):
 
 | Purpose | Actions | Resource type |
 |---|---|---|
@@ -325,9 +325,23 @@ Create the user with `POST /security/users`, a policy per resource type with
 If you never grant `wazuh:write`, leave out the write actions so a compromised server cannot
 run active response.
 
+On Wazuh 5.0 the server calls fewer Manager endpoints, and needs:
+
+| Purpose | Actions | Resource type |
+|---|---|---|
+| Read tools | `agent:read` | `agent:id` |
+| | `cluster:read` (cluster info, logs, daemon statistics) | `node:id` |
+| | `cluster:status` (cluster tools on a standalone Manager) | `*:*` |
+| | `group:read` (agent configuration lookup) | `group:id` |
+| Write tools (only if you grant `wazuh:write`) | `agent:restart` | `agent:id` |
+| | `cluster:restart` (only for `wazuh_restart` with `target=manager`) | `node:id` |
+
+5.0 has no active-response endpoint, so there is no `active-response:command` to grant.
+
 The Indexer account needs search access to `wazuh-alerts-*` and
-`wazuh-states-vulnerabilities-*` (prefixed with the remote cluster name when `ccs_prefix` is
-used). It does not need write access.
+`wazuh-states-vulnerabilities-*` on 4.x, and to `wazuh-findings-v5*`, `wazuh-events-v5*`,
+`wazuh-states-*` and `wazuh-threatintel-rules` on 5.x (prefixed with the remote cluster name
+when `ccs_prefix` is used). It does not need write access.
 
 ## Container and deployment hardening
 

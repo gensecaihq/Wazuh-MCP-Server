@@ -13,7 +13,7 @@ Lets an MCP client — Claude, Open WebUI backed by a local model, or any client
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-6E56CF)](https://modelcontextprotocol.io/specification/2026-07-28)
-[![Wazuh 4.8.0–4.14.11](https://img.shields.io/badge/Wazuh-4.8.0–4.14.11-005792?logo=wazuh&logoColor=white)](WAZUH_COMPATIBILITY.md)
+[![Wazuh 4.8.0–4.14.11 | 5.0.0](https://img.shields.io/badge/Wazuh-4.8.0–4.14.11%20%7C%205.0.0-005792?logo=wazuh&logoColor=white)](WAZUH_COMPATIBILITY.md)
 [![GHCR image](https://img.shields.io/badge/ghcr.io-image-2496ED?logo=docker&logoColor=white)](https://github.com/gensecaihq/Wazuh-MCP-Server/pkgs/container/wazuh-mcp-server)
 
 [Quick Start](#quick-start) · [Clients](#connecting-clients) · [Tools](#tools) · [Security](#security-model) · [Configuration](#configuration) · [Docs](#documentation) · [Changelog](CHANGELOG.md) · [Upgrading](UPGRADING.md)
@@ -24,7 +24,7 @@ Lets an MCP client — Claude, Open WebUI backed by a local model, or any client
 
 ## Overview
 
-- **55 tools** in 8 toolsets: alerts, agents, vulnerabilities, threat analysis, compliance (PCI-DSS, HIPAA, SOX, GDPR, NIST, ISO 27001:2022), manager/cluster health, and active response with verification and rollback. Also 5 guided prompts, 6 resources and 3 resource templates.
+- **56 tools** in 8 toolsets: alerts, agents, vulnerabilities, threat analysis, compliance (PCI-DSS, HIPAA, SOX, GDPR, NIST, ISO 27001:2022), manager/cluster health, and active response with verification and rollback. Also 5 guided prompts, 6 resources and 3 resource templates.
 - **Read-only by default.** The 14 state-changing tools require the `wazuh:write` scope, which is never granted implicitly.
 - **MCP transport:** Streamable HTTP at `/mcp`. Serves protocol revision 2026-07-28 (stateless requests) and the `initialize` handshake for 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. The legacy HTTP+SSE endpoint `/sse` returns `410 Gone`.
 - **Authentication:** bearer tokens minted from an API key; OAuth 2.0 (authorization code + PKCE) with sign-in by API key or at an OpenID Connect provider (Entra ID, Google Workspace, Okta, Keycloak); or no auth for local development.
@@ -36,7 +36,7 @@ Lets an MCP client — Claude, Open WebUI backed by a local model, or any client
 | Wazuh version | Status |
 |---|---|
 | 4.8.0 – 4.14.11 | Supported. Alert, vulnerability and alert-backed compliance tools need the Wazuh Indexer |
-| 5.x | Not supported |
+| 5.0.0 | Supported. The version is detected from the Manager. Most tools need the Wazuh Indexer, and the active-response tools are refused because 5.0 has no API for them ([details](WAZUH_COMPATIBILITY.md#wazuh-5x)) |
 | 4.7 and earlier | Not supported |
 
 What was checked, differences between versions, and the API permissions needed: [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md).
@@ -45,7 +45,7 @@ What was checked, differences between versions, and the API permissions needed: 
 
 ## Quick Start
 
-Requires Docker with Compose v2, Wazuh 4.8.0 – 4.14.11 and a Manager API user.
+Requires Docker with Compose v2, Wazuh 4.8.0 – 4.14.11 or 5.0.0, and a Manager API user.
 
 ```bash
 git clone https://github.com/gensecaihq/Wazuh-MCP-Server.git
@@ -151,12 +151,12 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 
 ## Tools
 
-55 tools, grouped into toolsets that can be enabled with `WAZUH_TOOLSETS` (comma-separated; default all). **R** = `wazuh:read`, **W** = `wazuh:write`.
+56 tools, grouped into toolsets that can be enabled with `WAZUH_TOOLSETS` (comma-separated; default all). **R** = `wazuh:read`, **W** = `wazuh:write`.
 
 | Toolset | Count | Tools |
 |---------|-------|-------|
 | `alerts` | 5 R | `get_wazuh_alerts`, `get_wazuh_alert_summary`, `get_alerts_aggregated`, `analyze_alert_patterns`, `search_security_events` |
-| `agents` | 6 R | `get_wazuh_agents`, `get_wazuh_running_agents`, `check_agent_health`, `get_agent_processes`, `get_agent_ports`, `get_agent_configuration` |
+| `agents` | 7 R | `get_wazuh_agents`, `get_wazuh_running_agents`, `check_agent_health`, `get_agent_processes`, `get_agent_ports`, `get_agent_packages`, `get_agent_configuration` |
 | `vulnerabilities` | 3 R | `get_wazuh_vulnerabilities`, `get_wazuh_critical_vulnerabilities`, `get_wazuh_vulnerability_summary` |
 | `analysis` | 5 R | `analyze_security_threat`, `check_ioc_reputation`, `perform_risk_assessment`, `get_top_security_threats`, `generate_security_report` |
 | `web_search` | 1 R | `search_external_context` — You.com web search; returns a "not enabled" result unless `YDC_API_KEY` is set |
@@ -341,6 +341,7 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 - <img src="https://github.com/Karibusan.png?size=48" width="24" height="24" alt=""> [@Karibusan](https://github.com/Karibusan) — dependency fixes (#38)
 - <img src="https://github.com/lwsinclair.png?size=48" width="24" height="24" alt=""> [@lwsinclair](https://github.com/lwsinclair) — MseeP.ai listing (#9)
 - <img src="https://github.com/markeclaudio.png?size=48" width="24" height="24" alt=""> [@markeclaudio](https://github.com/markeclaudio) — OpenID Connect sign-in (#123), active-response guard-rails (#124, #125), session-store bounds (#126), Manager TLS verification by default (#127)
+- <img src="https://github.com/firstof9.png?size=48" width="24" height="24" alt=""> [@firstof9](https://github.com/firstof9) — Wazuh 5.x support: the version setting, auto-detection from the Manager and the first WCS Indexer routing (#163, carried into #164)
 - <img src="https://github.com/MilkyWay88.png?size=48" width="24" height="24" alt=""> [@MilkyWay88](https://github.com/MilkyWay88) and <img src="https://github.com/taylorwalton.png?size=48" width="24" height="24" alt=""> [@taylorwalton](https://github.com/taylorwalton) — early pull requests on configuration, logging and packaging
 
 **Bug reports and discussions**

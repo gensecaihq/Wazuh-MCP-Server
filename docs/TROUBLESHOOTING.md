@@ -151,7 +151,18 @@ curl -k -u "$WAZUH_INDEXER_USER:$WAZUH_INDEXER_PASS" "https://$WAZUH_INDEXER_HOS
 
 ## Wazuh version differences
 
-Supported: Wazuh 4.8.0 – 4.14.11. On other versions, including 5.x, tools may fail with HTTP 404 from the Manager. See [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+Supported: Wazuh 4.8.0 – 4.14.11 and 5.0.0. On other versions tools may fail with HTTP 404 from the Manager. See [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+
+On Wazuh 5.x:
+
+| Symptom | Cause and fix |
+|---------|---------------|
+| Tools call `/syscollector`, `/sca` or `/manager/*` and get HTTP 404 | The server treated the Manager as 4.x: `WAZUH_API_VERSION=4` (or `api_version` in `clusters.json`), or `GET /` failed at startup. Remove the setting or set it to `5`; a failed check is retried after 60 seconds |
+| "Indexer not configured" from process, port, package, SCA or rules tools | 5.0 moved that data to the Indexer. Set `WAZUH_INDEXER_HOST` and the Indexer credentials |
+| Indexer HTTP 403 | The Indexer account cannot read `wazuh-findings-v5*`, `wazuh-events-v5*`, `wazuh-states-*` or `wazuh-threatintel-rules` |
+| Active-response tools return "Wazuh 5.0 removed PUT /active-response" | Expected. Configure responses as Indexer monitors in the Wazuh dashboard |
+| No alerts from before the upgrade | Migrated 4.x alerts are in `wazuh-legacy-4x-alerts-*`, which the tools do not search |
+
 
 | Symptom | Versions | Cause and fix |
 |---------|----------|---------------|

@@ -15,7 +15,7 @@ The server reads `WAZUH_CLUSTERS_FILE` (default `./config/clusters.json`, relati
 
 `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS` are still required in multi-cluster mode (startup fails without them), because the environment cluster is always loaded as `default`. The id `default` is therefore reserved and cannot be used in the file.
 
-Clusters may run different Wazuh versions, as long as each is in the supported range, 4.8.0 – 4.14.11 (see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md)).
+Clusters may run different Wazuh versions, as long as each is supported: 4.8.0 – 4.14.11 or 5.0.0. 4.x and 5.x clusters can be mixed; each cluster's version is detected on its own (see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md)).
 
 Connections are opened lazily on first use, so an unreachable cluster does not prevent startup; tools targeting it return the connection error.
 
@@ -69,6 +69,7 @@ cp config/clusters.json.example config/clusters.json
 | `wazuh_user`, `wazuh_pass` | yes | | Manager API credentials |
 | `wazuh_port` | | `55000` | 1–65535 |
 | `verify_ssl` | | `true` | Manager TLS verification. See [TLS](#tls) |
+| `api_version` | | `auto` | `auto`, `4` or `5`, as `WAZUH_API_VERSION`. Each cluster is checked on its own, so 4.x and 5.x clusters can be mixed |
 | `indexer_host` | | | Needed for alert and vulnerability tools on this cluster. An `http://` prefix selects plain HTTP |
 | `indexer_port` | | `9200` | 1–65535 |
 | `indexer_user`, `indexer_pass` | | | Indexer credentials |

@@ -36,6 +36,7 @@ class Backend:
                 wazuh_pass="p",
                 wazuh_indexer_host="localhost",
                 verify_ssl=False,
+                wazuh_api_version="4",
             )
         )
         transport = httpx.MockTransport(self._handle)

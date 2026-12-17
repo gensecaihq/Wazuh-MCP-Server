@@ -1,6 +1,8 @@
 # System Monitoring
 
-Tools in the `system` toolset that report on the Wazuh Manager, its cluster and its ruleset. All of them read from the Wazuh Manager API and take no parameters (apart from `cluster_id` in multi-cluster mode). The two manager-log tools in the same toolset are documented in [Manager logs](log-management.md).
+Tools in the `system` toolset that report on the Wazuh Manager, its cluster and its ruleset. All of them read from the Wazuh Manager API and take no parameters (apart from `cluster_id` in multi-cluster mode).
+
+On Wazuh 5.x, which removed `/manager/*` and `/rules`: `get_wazuh_statistics`, `get_wazuh_remoted_stats` and `get_wazuh_log_collector_stats` return the daemon statistics of the node the server is connected to (`GET /cluster/{node_id}/daemons/stats`); `get_wazuh_rules_summary` counts the rules in the Indexer's `wazuh-threatintel-rules` index by severity and tag; `get_wazuh_weekly_stats` returns an error, as 5.0 has no weekly statistics. The cluster tools and `validate_wazuh_connection` work as on 4.x. The two manager-log tools in the same toolset are documented in [Manager logs](log-management.md).
 
 | Tool | Purpose | Manager API endpoint |
 |------|---------|----------------------|
