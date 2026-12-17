@@ -1,6 +1,8 @@
 # Alerts
 
-Tools in the `alerts` toolset. All five read the `wazuh-alerts-*` index on the Wazuh Indexer; the Manager API has no alerts endpoint. They require `WAZUH_INDEXER_HOST` and return an `isError` result when it is not set.
+Tools in the `alerts` toolset. All five read alerts from the Wazuh Indexer: `wazuh-alerts-*` on Wazuh 4.x, the `wazuh-findings-v5*` data streams on 5.x. The Manager API has no alerts endpoint. They require `WAZUH_INDEXER_HOST` and return an `isError` result when it is not set.
+
+On 5.x the findings are returned in the 4.x shape shown below. A 5.x rule has a severity name instead of a number; `rule.level` carries the mapped level (informational 3, low 6, medium 11, high 14, critical 15) and `rule.severity` the name, and a `level` filter matches the severities at or above it. `rule.id` is a UUID, and `rule.groups` lists the rule's tags and category. The log source's own `agent` and `rule` fields, if any, are returned as `log_agent` and `log_rule`. See [Wazuh 5.x](../../WAZUH_COMPATIBILITY.md#wazuh-5x).
 
 | Tool | Purpose |
 |------|---------|

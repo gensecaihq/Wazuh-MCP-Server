@@ -1,10 +1,10 @@
 # Tool Reference
 
-Reference for the MCP tools exposed by Wazuh MCP Server 5.1.1. The server registers 55 tools; a 56th, `list_wazuh_clusters`, is added only in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
+Reference for the MCP tools exposed by Wazuh MCP Server 5.1.1. The server registers 56 tools; a 57th, `list_wazuh_clusters`, is added only in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
 
 Every parameter, type, default and limit on these pages is taken from the server's `tools/list` output and the handler code in `src/wazuh_mcp_server/server.py`. Example outputs were produced by running the real handlers against stubbed Wazuh Manager and Indexer responses.
 
-Supported Wazuh versions: 4.8.0 – 4.14.11. Where a tool behaves differently between versions, its page says so; [Wazuh Compatibility](../../WAZUH_COMPATIBILITY.md) lists them all.
+Supported Wazuh versions: 4.8.0 – 4.14.11 and 5.0.0. Where a tool behaves differently between versions, its page says so; on 5.x most tools read the Indexer, because 5.0 removed the Manager endpoints they use on 4.x, and return the same response shape; [Wazuh Compatibility](../../WAZUH_COMPATIBILITY.md) lists them all.
 
 ## Pages
 
@@ -35,6 +35,7 @@ Scope `read` means the tool needs the `wazuh:read` scope; `write` means it needs
 | `check_agent_health` | read | Manager API | [agents](agents.md#check_agent_health) |
 | `get_agent_processes` | read | Manager API | [agents](agents.md#get_agent_processes) |
 | `get_agent_ports` | read | Manager API | [agents](agents.md#get_agent_ports) |
+| `get_agent_packages` | read | Manager API (4.x), Indexer (5.x) | [agents](agents.md#get_agent_packages) |
 | `get_agent_configuration` | read | Manager API | [agents](agents.md#get_agent_configuration) |
 | `get_wazuh_vulnerabilities` | read | Indexer | [vulnerabilities](vulnerabilities.md#get_wazuh_vulnerabilities) |
 | `get_wazuh_critical_vulnerabilities` | read | Indexer | [vulnerabilities](vulnerabilities.md#get_wazuh_critical_vulnerabilities) |
@@ -81,6 +82,8 @@ Scope `read` means the tool needs the `wazuh:read` scope; `write` means it needs
 | `wazuh_restore_file` | write | Manager API (active response) | [active-response](active-response.md#wazuh_restore_file) |
 | `wazuh_firewall_allow` | write | Manager API (active response) | [active-response](active-response.md#wazuh_firewall_allow) |
 | `wazuh_host_allow` | write | Manager API (active response) | [active-response](active-response.md#wazuh_host_allow) |
+
+The data sources above are for Wazuh 4.x. On 5.x, processes, ports, packages, SCA, FIM and the ruleset are read from the Indexer; manager logs, statistics and restart use the `/cluster/{node_id}/*` endpoints; `get_wazuh_weekly_stats`, the active-response action and rollback tools and three verification tools (`wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_user_status`) return an error. [Wazuh 5.x](../../WAZUH_COMPATIBILITY.md#wazuh-5x) has the full table.
 
 ## Calling a tool
 

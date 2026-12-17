@@ -179,9 +179,9 @@ A tool must be registered in several places. `tests/integration/test_toolsets.py
 
 ## Wazuh compatibility
 
-`tools/check_wazuh_api.py` (needs PyYAML) compares the endpoints, parameters and RBAC actions the server uses with the published Wazuh 4.x API specifications; `wazuh-compatibility.yml` runs it weekly. A new Manager API call needs an entry in the script and in `WAZUH_COMPATIBILITY.md`; the tests check both. Helpers no tool calls are exempt through `UNUSED` in `tests/integration/test_wazuh_compatibility.py`; remove a path from it when a tool starts using that helper.
+`tools/check_wazuh_api.py` (needs PyYAML) compares the endpoints, parameters and RBAC actions the server uses with the published Wazuh API specifications: `ENDPOINTS` for 4.x, `ENDPOINTS_V5` for 5.x. `wazuh-compatibility.yml` runs it weekly. A new Manager API call needs an entry in the right table of the script and in `WAZUH_COMPATIBILITY.md`; the tests check both. A tool that reads Manager data removed in 5.0 needs a 5.x path (usually an Indexer query in `wazuh_indexer.py` with an adapter in `api/wcs.py`) or a `WazuhV5Unsupported` error, and a test in `tests/integration/test_wazuh_v5.py`. Helpers no tool calls are exempt through `UNUSED` in `tests/integration/test_wazuh_compatibility.py`; remove a path from it when a tool starts using that helper.
 
-When the workflow reports a new 4.x release: read its release notes, run the script with `--all`, fix what it finds, then update the version range. `git grep -n "4.14.11"` (the current maximum) lists the places.
+When the workflow reports a new 4.x or 5.x release: read its release notes, run the script with `--all`, fix what it finds, then update the version range. `git grep -n "4.14.11"` and `git grep -n "5.0.0"` (the current maximums) list the places. For 5.x also compare the index templates in `wazuh/wazuh-indexer-plugins` with the fields in `api/wcs.py`.
 
 ## Documentation
 

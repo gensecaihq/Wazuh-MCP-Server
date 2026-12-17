@@ -2,7 +2,7 @@
 
 How to connect the Wazuh MCP Server to Claude (claude.ai, Claude Desktop) as a custom connector, and how to call the server directly from scripts.
 
-Works with Wazuh 4.8.0 – 4.14.11; see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
+Works with Wazuh 4.8.0 – 4.14.11 and 5.0.0; see [Wazuh Compatibility](../WAZUH_COMPATIBILITY.md).
 
 ## Requirements
 

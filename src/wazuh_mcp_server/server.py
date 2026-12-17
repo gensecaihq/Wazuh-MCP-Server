@@ -1959,6 +1959,7 @@ READ_SCOPE_TOOLS = frozenset(
         "check_agent_health",
         "get_agent_processes",
         "get_agent_ports",
+        "get_agent_packages",
         "get_agent_configuration",
         "get_wazuh_vulnerabilities",
         "get_wazuh_critical_vulnerabilities",
@@ -2315,6 +2316,30 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                     "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
                 },
                 "required": ["agent_id"],
+            },
+        },
+        {
+            "name": "get_agent_packages",
+            "description": (
+                "Look up the installed version of one package on one agent from the syscollector inventory "
+                "(full version string with distribution revision, architecture, inventory scan time). Use it to "
+                "check whether an advisory applies to a host. Reports status 'installed' or 'not_found'; a failed "
+                "inventory query is an error."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent_id": {"type": "string", "description": "ID of the agent"},
+                    "package_name": {
+                        "type": "string",
+                        "description": "Exact package name as the package manager reports it (case-sensitive), e.g. 'bash'",
+                    },
+                    "architecture": {
+                        "type": "string",
+                        "description": "Only this architecture (e.g. 'amd64', 'x86_64'); all are returned by default",
+                    },
+                },
+                "required": ["agent_id", "package_name"],
             },
         },
         {
@@ -3298,6 +3323,18 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
             result = await wazuh_client.get_agent_ports(agent_id, limit)
             _success = True
             return _tool_result(f"Agent Ports:\n{json.dumps(result, indent=2, default=str)}")
+
+        elif tool_name == "get_agent_packages":
+            agent_id = validate_agent_id(arguments.get("agent_id"), required=True)
+            package_name = validate_package_name(arguments.get("package_name"))
+            if not package_name:
+                raise ToolValidationError("package_name", "is required", "Provide e.g. 'bash'")
+            architecture = arguments.get("architecture") or None
+            if architecture is not None and not _re.fullmatch(r"[A-Za-z0-9_.+-]{1,32}", str(architecture)):
+                raise ToolValidationError("architecture", "invalid architecture", "Provide e.g. 'amd64' or 'x86_64'")
+            result = await wazuh_client.get_agent_packages(agent_id, package_name, architecture)
+            _success = True
+            return _tool_result(f"Agent Package:\n{json.dumps(result, indent=2, default=str)}")
 
         elif tool_name == "get_agent_configuration":
             agent_id = validate_agent_id(arguments.get("agent_id"), required=True)

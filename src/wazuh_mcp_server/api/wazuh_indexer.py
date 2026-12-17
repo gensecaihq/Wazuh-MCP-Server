@@ -5,17 +5,21 @@ Wazuh stores alerts and vulnerability data in the Wazuh Indexer
 (Elasticsearch/OpenSearch), not the Manager API. This client queries:
   - wazuh-alerts-* — alert data (alerts have never had a Manager API endpoint)
   - wazuh-states-vulnerabilities-* — vulnerability data (removed from Manager API in 4.8.0)
+
+On Wazuh 5.x it queries the WCS findings, events and state indices instead (see wcs.py) and
+returns the 4.x document shapes, so callers need not know which version answered.
 """
 
 import asyncio
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from wazuh_mcp_server.api import wcs
 from wazuh_mcp_server.config import tls_verify
 
 logger = logging.getLogger(__name__)
@@ -23,14 +27,6 @@ logger = logging.getLogger(__name__)
 # Index patterns for Wazuh 4.x
 ALERTS_INDEX = "wazuh-alerts-*"
 VULNERABILITY_INDEX = "wazuh-states-vulnerabilities-*"
-
-# Index / data stream patterns for Wazuh 5.x (Wazuh Common Schema)
-FINDINGS_INDEX_V5 = "wazuh-findings-v5-*"
-EVENTS_INDEX_V5 = "wazuh-events-v5-*"
-STATES_FIM_INDEX_V5 = "wazuh-states-fim-*"
-STATES_SCA_INDEX_V5 = "wazuh-states-sca-*"
-STATES_PORTS_INDEX_V5 = "wazuh-states-inventory-ports-*"
-STATES_PROCESSES_INDEX_V5 = "wazuh-states-inventory-processes-*"
 
 
 _QUOTED = re.compile(r'("[^"]*")')
@@ -68,7 +64,6 @@ class WazuhIndexerClient:
         timeout: int = 30,
         use_ssl: bool = True,
         ccs_prefix: str = "",
-        api_major_version: int = 4,
     ):
         # Detect scheme from the host prefix before stripping it; an explicit http://
         # prefix wins over use_ssl so an OpenSearch node served over plain HTTP works.
@@ -88,26 +83,49 @@ class WazuhIndexerClient:
         # Cross-Cluster Search: prefix index patterns with a remote cluster name
         # (e.g. "eu" → "eu:wazuh-alerts-*", "*" → all configured remote clusters)
         self.ccs_prefix = ccs_prefix.strip().rstrip(":") if ccs_prefix else ""
-        self.api_major_version = api_major_version
+        # Wazuh major version of the data: set directly, or by a resolver the Manager client
+        # installs (it reads the version from the Manager). Unknown means 4.x.
+        self.api_major_version: Optional[int] = None
+        self._version_resolver: Optional[Callable[[], Awaitable[Optional[int]]]] = None
+        self._layout_major: Optional[int] = None  # from the indices, while the Manager can't say
 
-    @property
-    def is_v5(self) -> bool:
-        """True when targeting a Wazuh 5.x Indexer (WCS data streams & state indices)."""
-        return self.api_major_version >= 5
+    def set_version_resolver(self, resolver: Callable[[], Awaitable[Optional[int]]]) -> None:
+        """Install the coroutine that returns the Wazuh major version before each query."""
+        self._version_resolver = resolver
 
-    @property
-    def alerts_index(self) -> str:
-        """Active alerts/findings index pattern for the configured Wazuh major version."""
-        return FINDINGS_INDEX_V5 if self.is_v5 else ALERTS_INDEX
+    async def _is_v5(self) -> bool:
+        """True when the data is in the Wazuh 5.x layout."""
+        if self._version_resolver is not None:
+            try:
+                major = await self._version_resolver()
+            except ConnectionError:
+                # The Manager can't say (down at startup): the indices can. Indexer tools kept
+                # working through a Manager outage before 5.x support and still should.
+                major = await self._layout_from_indices()
+            if major is not None:
+                self.api_major_version = major
+        return (self.api_major_version or 4) >= 5
 
-    @property
-    def timestamp_field(self) -> str:
-        """Primary timestamp field (@timestamp in WCS 5.x, timestamp in 4.x)."""
-        return "@timestamp" if self.is_v5 else "timestamp"
-
-    def set_api_major_version(self, major: int) -> None:
-        """Update the detected Wazuh major version (called after Manager API auto-detection)."""
-        self.api_major_version = major
+    async def _layout_from_indices(self) -> int:
+        """5 when the 5.x findings data streams exist, else 4. Errors when the Indexer can't be read."""
+        if self._layout_major is not None:
+            return self._layout_major
+        await self._ensure_initialized()
+        url = f"{self.base_url}/{self._qualified(wcs.FINDINGS_INDEX)}/_search"
+        response = await self.client.post(
+            url,
+            params={"allow_no_indices": "true", "ignore_unavailable": "true"},
+            json={"size": 0, "track_total_hits": False},
+            headers={"Content-Type": "application/json"},
+        )
+        if response.status_code in (401, 403, 404):
+            major = 4  # no 5.x indices this account can see
+        else:
+            response.raise_for_status()
+            major = 5 if ((response.json().get("_shards") or {}).get("total") or 0) > 0 else 4
+        logger.info(f"Wazuh Manager version unknown; Indexer has the Wazuh {major}.x layout")
+        self._layout_major = major
+        return major
 
     def _qualified(self, index: str) -> str:
         """Qualify an index pattern with the CCS remote-cluster prefix when configured."""
@@ -314,10 +332,13 @@ class WazuhIndexerClient:
         total match count plus the top rules, severity levels, and agents for the window.
         Both ISO 8601 and OpenSearch date math (e.g. now-7d) are accepted for the bounds.
         """
-        target_index = index or self.alerts_index
-        if self.is_v5 and target_index == ALERTS_INDEX:
-            target_index = FINDINGS_INDEX_V5
-        ts_field = self.timestamp_field
+        v5 = await self._is_v5()
+        index = index or (wcs.FINDINGS_INDEX if v5 else ALERTS_INDEX)
+        ts_field = wcs.TIMESTAMP if v5 else "timestamp"
+        rule_field = wcs.RULE_ID if v5 else "rule.id"
+        level_field = wcs.RULE_LEVEL if v5 else "rule.level"
+        agent_field = wcs.AGENT_NAME if v5 else "agent.name"
+        info_source = ["wazuh.rule.title", "wazuh.rule.level"] if v5 else ["rule.description", "rule.level"]
         range_filter: Dict[str, str] = {}
         if timestamp_start:
             range_filter["gte"] = timestamp_start
@@ -326,58 +347,54 @@ class WazuhIndexerClient:
         query: Dict[str, Any] = (
             {"bool": {"must": [{"range": {ts_field: range_filter}}]}} if range_filter else {"match_all": {}}
         )
-        level_field = "event.severity" if self.is_v5 else "rule.level"
-        rule_id_field = "wazuh.rule.id" if self.is_v5 else "rule.id"
-        agent_name_field = "wazuh.agent.name" if self.is_v5 else "agent.name"
-        rule_source = (
-            ["wazuh.rule.description", "wazuh.rule.name", "event.severity", "wazuh.rule.level"]
-            if self.is_v5
-            else ["rule.description", "rule.level"]
-        )
         body = {
             "size": 0,
             "track_total_hits": True,
             "query": query,
             "aggs": {
                 "by_rule": {
-                    "terms": {"field": rule_id_field, "size": top_rules},
-                    "aggs": {"info": {"top_hits": {"size": 1, "_source": rule_source}}},
+                    "terms": {"field": rule_field, "size": top_rules},
+                    "aggs": {"info": {"top_hits": {"size": 1, "_source": info_source}}},
                 },
                 "by_level": {"terms": {"field": level_field, "size": 20}},
-                "by_agent": {"terms": {"field": agent_name_field, "size": top_agents}},
+                "by_agent": {"terms": {"field": agent_field, "size": top_agents}},
             },
         }
         if self._circuit_breaker is not None:
-            resp = await self._circuit_breaker._call(self._execute_body, target_index, body)
+            resp = await self._circuit_breaker._call(self._execute_body, index, body)
         else:
-            resp = await self._execute_body(target_index, body)
+            resp = await self._execute_body(index, body)
 
         aggs = resp.get("aggregations", {})
 
         def _rule_row(bucket: Dict[str, Any]) -> Dict[str, Any]:
             hits = bucket.get("info", {}).get("hits", {}).get("hits", [])
             source = (hits[0].get("_source") or {}) if hits else {}
-            rule = (
-                ((source.get("wazuh") or {}).get("rule") or {})
-                if self.is_v5 and isinstance(source, dict)
-                else ((source.get("rule") or {}) if isinstance(source, dict) else {})
-            )
-            event = (source.get("event") or {}) if isinstance(source, dict) else {}
+            if v5 and isinstance(source, dict):
+                source = wcs.finding_to_alert(source)
+            rule = (source.get("rule") or {}) if isinstance(source, dict) else {}
             return {
                 "rule_id": bucket.get("key"),
                 "count": bucket.get("doc_count", 0),
-                "description": rule.get("description") or rule.get("name"),
-                "level": rule.get("level") if rule.get("level") is not None else event.get("severity"),
+                "description": rule.get("description"),
+                "level": rule.get("level"),
+            }
+
+        def _level_row(bucket: Dict[str, Any]) -> Dict[str, Any]:
+            if not v5:
+                return {"level": bucket.get("key"), "count": bucket.get("doc_count", 0)}
+            # 5.x buckets are severity names; keep the 4.x number tools sort and threshold on
+            return {
+                "level": wcs.severity_level(bucket.get("key")),
+                "severity": bucket.get("key"),
+                "count": bucket.get("doc_count", 0),
             }
 
         return {
             "time_range": {"gte": timestamp_start, "lte": timestamp_end},
             "total_alerts": self._total_hits(resp.get("hits", {})),
             "top_rules": [_rule_row(b) for b in aggs.get("by_rule", {}).get("buckets", [])],
-            "by_level": [
-                {"level": b.get("key"), "count": b.get("doc_count", 0)}
-                for b in aggs.get("by_level", {}).get("buckets", [])
-            ],
+            "by_level": [_level_row(b) for b in aggs.get("by_level", {}).get("buckets", [])],
             "top_agents": [
                 {"agent": b.get("key"), "count": b.get("doc_count", 0)}
                 for b in aggs.get("by_agent", {}).get("buckets", [])
@@ -416,26 +433,26 @@ class WazuhIndexerClient:
         Returns:
             Alert data in standard Wazuh format
         """
+        v5 = await self._is_v5()
         # Build bool query with must clauses for each non-empty filter
         must_clauses: list = []
 
         if rule_id:
             # Exact match on a keyword field — term, not match (which would tokenize).
-            rule_id_field = "wazuh.rule.id" if self.is_v5 else "rule.id"
-            must_clauses.append({"term": {rule_id_field: rule_id}})
+            must_clauses.append({"term": {wcs.RULE_ID if v5 else "rule.id": rule_id}})
 
         if agent_id:
-            agent_id_field = "wazuh.agent.id" if self.is_v5 else "agent.id"
-            must_clauses.append({"term": {agent_id_field: agent_id}})
+            must_clauses.append({"term": {wcs.AGENT_ID if v5 else "agent.id": agent_id}})
 
         if rule_groups:
-            if self.is_v5:
+            if v5:
+                # 5.x rules have tags and a category instead of groups (see wcs.finding_to_alert)
                 must_clauses.append(
                     {
                         "bool": {
                             "should": [
-                                {"terms": {"rule.category": rule_groups}},
-                                {"terms": {"event.category": rule_groups}},
+                                {"terms": {"wazuh.rule.tags": rule_groups}},
+                                {"terms": {"wazuh.rule.category": rule_groups}},
                             ],
                             "minimum_should_match": 1,
                         }
@@ -455,18 +472,19 @@ class WazuhIndexerClient:
                 min_level = int(str(level).rstrip("+"))
             except (ValueError, TypeError):
                 raise ValueError(f"Invalid level filter {level!r}: expected a number like '10' or '10+'")
-            level_field = "event.severity" if self.is_v5 else "rule.level"
-            must_clauses.append({"range": {level_field: {"gte": min_level}}})
+            if v5:
+                # 5.x has severity names; a threshold above 15 selects none of them
+                must_clauses.append({"terms": {wcs.RULE_LEVEL: wcs.severities_at_or_above(min_level)}})
+            else:
+                must_clauses.append({"range": {"rule.level": {"gte": min_level}}})
 
         if srcip:
             # IPs are exact-match keyword fields — term avoids false positives from
             # tokenizing on the dots (e.g. 192.168.1.1 matching 192.168.1.99).
-            srcip_field = "source.ip" if self.is_v5 else "data.srcip"
-            must_clauses.append({"term": {srcip_field: srcip}})
+            must_clauses.append({"term": {"source.ip" if v5 else "data.srcip": srcip}})
 
         if dstip:
-            dstip_field = "destination.ip" if self.is_v5 else "data.dstip"
-            must_clauses.append({"term": {dstip_field: dstip}})
+            must_clauses.append({"term": {"destination.ip" if v5 else "data.dstip": dstip}})
 
         if timestamp_start or timestamp_end:
             time_range: Dict[str, str] = {}
@@ -474,7 +492,7 @@ class WazuhIndexerClient:
                 time_range["gte"] = timestamp_start
             if timestamp_end:
                 time_range["lte"] = timestamp_end
-            must_clauses.append({"range": {self.timestamp_field: time_range}})
+            must_clauses.append({"range": {wcs.TIMESTAMP if v5 else "timestamp": time_range}})
 
         if query_text:
             # simple_query_string has a restricted, injection-safe grammar (no arbitrary
@@ -500,13 +518,18 @@ class WazuhIndexerClient:
             query = {"match_all": {}}
 
         # Use _search helper for consistent retry logic (sorted by timestamp desc)
-        result = await self._search(
-            self.alerts_index, query, size=limit, sort=[{self.timestamp_field: {"order": "desc"}}]
-        )
+        if v5:
+            result = await self._search(
+                wcs.FINDINGS_INDEX, query, size=limit, sort=[{wcs.TIMESTAMP: {"order": "desc"}}]
+            )
+        else:
+            result = await self._search(ALERTS_INDEX, query, size=limit, sort=[{"timestamp": {"order": "desc"}}])
 
         # Transform to standard Wazuh format
         hits = result.get("hits", {})
         alerts = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        if v5:
+            alerts = [wcs.finding_to_alert(a) for a in alerts]
 
         return {
             "data": {
@@ -518,228 +541,34 @@ class WazuhIndexerClient:
         }
 
     async def latest_fim_event(self, agent_id: str, path: str, event: str) -> Optional[Dict[str, Any]]:
-        """Most recent FIM alert/event of `event` type ("added"/"modified"/"deleted") for an exact path."""
-        if self.is_v5:
+        """Most recent FIM alert of `event` type ("added"/"modified"/"deleted") for an exact path."""
+        if await self._is_v5():
+            # 5.x FIM changes are events (a finding exists only when a rule matched one)
             query = {
                 "bool": {
                     "filter": [
-                        {"term": {"wazuh.agent.id": agent_id}},
+                        {"term": {wcs.AGENT_ID: agent_id}},
+                        {"term": {"event.dataset": "wazuh.fim"}},
                         {"term": {"file.path": path}},
-                        {"term": {"event.action": event}},
+                        {"term": {"event.action": wcs.FIM_ACTIONS.get(event, event)}},
                     ]
                 }
             }
-            result = await self._search(EVENTS_INDEX_V5, query, size=1, sort=[{"@timestamp": {"order": "desc"}}])
-        else:
-            query = {
-                "bool": {
-                    "filter": [
-                        {"term": {"agent.id": agent_id}},
-                        {"term": {"syscheck.path": path}},
-                        {"term": {"syscheck.event": event}},
-                    ]
-                }
+            result = await self._search(wcs.EVENTS_INDEX, query, size=1, sort=[{wcs.TIMESTAMP: {"order": "desc"}}])
+            hits = result.get("hits", {}).get("hits", [])
+            return wcs.finding_to_alert(hits[0].get("_source") or {}) if hits else None
+        query = {
+            "bool": {
+                "filter": [
+                    {"term": {"agent.id": agent_id}},
+                    {"term": {"syscheck.path": path}},
+                    {"term": {"syscheck.event": event}},
+                ]
             }
-            result = await self._search(ALERTS_INDEX, query, size=1, sort=[{"timestamp": {"order": "desc"}}])
+        }
+        result = await self._search(ALERTS_INDEX, query, size=1, sort=[{"timestamp": {"order": "desc"}}])
         hits = result.get("hits", {}).get("hits", [])
-        if not hits:
-            return None
-        source = hits[0].get("_source") or {}
-        if self.is_v5 and "timestamp" not in source and "@timestamp" in source:
-            source = {**source, "timestamp": source["@timestamp"]}
-        return source
-
-    async def get_fim_state(self, agent_id: str, limit: int = 100, path: Optional[str] = None) -> Dict[str, Any]:
-        """Query Wazuh 5.x FIM state index (wazuh-states-fim-*) for an agent."""
-        filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
-        if path:
-            filters.append({"term": {"file.path": path}})
-        result = await self._search(STATES_FIM_INDEX_V5, {"bool": {"filter": filters}}, size=limit)
-        hits = result.get("hits", {})
-        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
-        return {
-            "data": {
-                "affected_items": items,
-                "total_affected_items": self._total_hits(hits, len(items)),
-                "total_failed_items": 0,
-                "failed_items": [],
-            }
-        }
-
-    async def get_sca_state(self, agent_id: str, policy_id: Optional[str] = None, limit: int = 100) -> Dict[str, Any]:
-        """Query Wazuh 5.x SCA state index (wazuh-states-sca-*) for an agent.
-
-        When policy_id is given (matching /sca/{agent_id}/checks/{policy_id}), returns
-        adapted check records with top-level `result`, `title`, `remediation`, etc.
-        When policy_id is omitted (matching /sca/{agent_id}), aggregates checks into
-        per-policy summaries with top-level `policy_id`, `name`, `pass`, `fail`,
-        `total_checks`, and `score`.
-        """
-        filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
-        if policy_id:
-            filters.append({"term": {"policy.id": policy_id}})
-            result = await self._search(STATES_SCA_INDEX_V5, {"bool": {"filter": filters}}, size=limit)
-            hits = result.get("hits", {})
-            items = []
-            for hit in hits.get("hits", []):
-                src = hit.get("_source") or {}
-                chk = src.get("check") or {}
-                pol = src.get("policy") or {}
-                items.append(
-                    {
-                        **src,
-                        "policy_id": pol.get("id") or policy_id,
-                        "id": chk.get("id"),
-                        "title": chk.get("name"),
-                        "description": chk.get("description"),
-                        "rationale": chk.get("reason"),
-                        "remediation": chk.get("remediation"),
-                        "result": chk.get("result"),
-                        "compliance": chk.get("compliance"),
-                    }
-                )
-            return {
-                "data": {
-                    "affected_items": items,
-                    "total_affected_items": self._total_hits(hits, len(items)),
-                    "total_failed_items": 0,
-                    "failed_items": [],
-                }
-            }
-
-        # Policy summary aggregation across all checks for this agent
-        body: Dict[str, Any] = {
-            "size": 0,
-            "query": {"bool": {"filter": filters}},
-            "aggs": {
-                "by_policy": {
-                    "terms": {"field": "policy.id", "size": limit},
-                    "aggs": {
-                        "info": {"top_hits": {"size": 1, "_source": ["policy"]}},
-                        "by_result": {"terms": {"field": "check.result", "size": 10}},
-                    },
-                }
-            },
-        }
-        await self._ensure_initialized()
-        if self._circuit_breaker is not None:
-            resp = await self._circuit_breaker._call(self._execute_body, STATES_SCA_INDEX_V5, body)
-        else:
-            resp = await self._execute_body(STATES_SCA_INDEX_V5, body)
-
-        policies = []
-        for bucket in (resp.get("aggregations") or {}).get("by_policy", {}).get("buckets", []):
-            pid = bucket.get("key")
-            info_hits = bucket.get("info", {}).get("hits", {}).get("hits", [])
-            pol = ((info_hits[0].get("_source") or {}).get("policy") or {}) if info_hits else {}
-            res_counts = {
-                str(b.get("key", "")).lower(): b.get("doc_count", 0)
-                for b in bucket.get("by_result", {}).get("buckets", [])
-            }
-            passed = res_counts.get("passed", 0)
-            failed = res_counts.get("failed", 0)
-            not_applicable = res_counts.get("not applicable", 0) + res_counts.get("invalid", 0)
-            total_checks = bucket.get("doc_count", passed + failed + not_applicable)
-            scored_total = passed + failed
-            score = round((passed / scored_total) * 100, 2) if scored_total > 0 else 0.0
-            policies.append(
-                {
-                    "policy_id": pid,
-                    "name": pol.get("name") or pid,
-                    "description": pol.get("description"),
-                    "pass": passed,
-                    "fail": failed,
-                    "invalid": not_applicable,
-                    "total_checks": total_checks,
-                    "score": score,
-                }
-            )
-        return {
-            "data": {
-                "affected_items": policies,
-                "total_affected_items": len(policies),
-                "total_failed_items": 0,
-                "failed_items": [],
-            }
-        }
-
-    async def get_ports_state(self, agent_id: str, limit: int = 100) -> Dict[str, Any]:
-        """Query Wazuh 5.x open ports state index (wazuh-states-inventory-ports-*) for an agent."""
-        query = {"bool": {"filter": [{"term": {"wazuh.agent.id": agent_id}}]}}
-        result = await self._search(STATES_PORTS_INDEX_V5, query, size=limit)
-        hits = result.get("hits", {})
-        items = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
-        return {
-            "data": {
-                "affected_items": items,
-                "total_affected_items": self._total_hits(hits, len(items)),
-                "total_failed_items": 0,
-                "failed_items": [],
-            }
-        }
-
-    async def get_processes_state(self, agent_id: str, limit: int = 100, pid: Optional[int] = None) -> Dict[str, Any]:
-        """Query Wazuh 5.x running processes state index (wazuh-states-inventory-processes-*) for an agent."""
-        filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
-        if pid is not None:
-            filters.append({"term": {"process.pid": pid}})
-        query = {"bool": {"filter": filters}}
-        result = await self._search(STATES_PROCESSES_INDEX_V5, query, size=limit)
-        hits = result.get("hits", {})
-        items = []
-        for hit in hits.get("hits", []):
-            src = hit.get("_source") or {}
-            proc = src.get("process") or {}
-            adapted = {**src}
-            if "pid" not in adapted and proc.get("pid") is not None:
-                adapted["pid"] = proc.get("pid")
-            if "name" not in adapted and proc.get("name") is not None:
-                adapted["name"] = proc.get("name")
-            if "state" not in adapted and proc.get("state") is not None:
-                adapted["state"] = proc.get("state")
-            if "cmd" not in adapted and proc.get("command_line") is not None:
-                adapted["cmd"] = proc.get("command_line")
-            items.append(adapted)
-        return {
-            "data": {
-                "affected_items": items,
-                "total_affected_items": self._total_hits(hits, len(items)),
-                "total_failed_items": 0,
-                "failed_items": [],
-            }
-        }
-
-    async def get_security_analytics_rules(
-        self, limit: int = 100, offset: int = 0, query_text: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Query OpenSearch Security Analytics Sigma rules (replaces Manager /rules in Wazuh 5.x)."""
-        await self._ensure_initialized()
-        url = f"{self.base_url}/_plugins/_security_analytics/rules/_search"
-        query: Dict[str, Any] = {"match_all": {}}
-        if query_text:
-            query = {
-                "simple_query_string": {
-                    "query": _to_simple_query_syntax(query_text.strip().lstrip("*?")),
-                    "default_operator": "AND",
-                    "lenient": True,
-                }
-            }
-        body: Dict[str, Any] = {"from": max(0, offset), "size": limit, "query": query}
-        response = await self.client.post(
-            url, params={"pre_packaged": "true"}, json=body, headers={"Content-Type": "application/json"}
-        )
-        response.raise_for_status()
-        result = response.json()
-        hits = result.get("hits", {})
-        rules = [(hit.get("_source") or {}) for hit in hits.get("hits", [])]
-        return {
-            "data": {
-                "affected_items": rules,
-                "total_affected_items": self._total_hits(hits, len(rules)),
-                "total_failed_items": 0,
-                "failed_items": [],
-            }
-        }
+        return (hits[0].get("_source") or {}) if hits else None
 
     @staticmethod
     def _vulnerability_query(
@@ -748,12 +577,13 @@ class WazuhIndexerClient:
         cve_id: Optional[str] = None,
         package_name: Optional[str] = None,
         min_score: Optional[float] = None,
+        v5: bool = False,
     ) -> Dict[str, Any]:
-        """Query for wazuh-states-vulnerabilities-*; match_all when no filter is given."""
+        """Query for the vulnerability state index; match_all when no filter is given."""
         must_clauses: List[Dict[str, Any]] = []
 
         if agent_id:
-            must_clauses.append({"term": {"agent.id": agent_id}})
+            must_clauses.append({"term": {wcs.AGENT_ID if v5 else "agent.id": agent_id}})
 
         if severity:
             # Normalize severity to match indexer format (keyword exact match)
@@ -787,14 +617,17 @@ class WazuhIndexerClient:
         agents, agent groups by findings. Distinct counts are OpenSearch cardinality values,
         which are approximate for large sets.
         """
-        fields = {"cve": "vulnerability.id", "package": "package.name", "agent": "agent.id"}
+        v5 = await self._is_v5()
+        agent_id_field = wcs.AGENT_ID if v5 else "agent.id"
+        index = wcs.VULNERABILITY_INDEX if v5 else VULNERABILITY_INDEX
+        fields = {"cve": "vulnerability.id", "package": "package.name", "agent": agent_id_field}
         if group_by not in fields:
             raise ValueError(f"Invalid group_by {group_by!r}: expected one of {', '.join(fields)}")
 
         sub_aggs: Dict[str, Any] = {"max_score": {"max": {"field": "vulnerability.score.base"}}}
         if group_by != "agent":
             # Kept for every candidate group: a lower threshold bounds Indexer memory
-            sub_aggs["agents"] = {"cardinality": {"field": "agent.id", "precision_threshold": 1000}}
+            sub_aggs["agents"] = {"cardinality": {"field": agent_id_field, "precision_threshold": 1000}}
         if group_by != "cve":
             sub_aggs["cves"] = {"cardinality": {"field": "vulnerability.id", "precision_threshold": 1000}}
         if group_by != "package":
@@ -802,7 +635,7 @@ class WazuhIndexerClient:
         if group_by == "cve":
             sub_aggs["severity"] = {"terms": {"field": "vulnerability.severity", "size": 1}}
         if group_by == "agent":
-            sub_aggs["name"] = {"terms": {"field": "agent.name", "size": 1}}
+            sub_aggs["name"] = {"terms": {"field": wcs.AGENT_NAME if v5 else "agent.name", "size": 1}}
 
         terms: Dict[str, Any] = {"field": fields[group_by], "size": limit}
         # Each shard nominates only its own top terms, so a group spread evenly over shards (or
@@ -815,19 +648,19 @@ class WazuhIndexerClient:
             "size": 0,
             "track_total_hits": True,
             "query": self._vulnerability_query(
-                agent_id=agent_id, severity=severity, package_name=package_name, min_score=min_score
+                agent_id=agent_id, severity=severity, package_name=package_name, min_score=min_score, v5=v5
             ),
             "aggs": {
                 "groups": {"terms": terms, "aggs": sub_aggs},
                 "total_groups": {"cardinality": {"field": fields[group_by]}},
-                "total_agents": {"cardinality": {"field": "agent.id"}},
+                "total_agents": {"cardinality": {"field": agent_id_field}},
             },
         }
         await self._ensure_initialized()
         if self._circuit_breaker is not None:
-            resp = await self._circuit_breaker._call(self._execute_body, VULNERABILITY_INDEX, body)
+            resp = await self._circuit_breaker._call(self._execute_body, index, body)
         else:
-            resp = await self._execute_body(VULNERABILITY_INDEX, body)
+            resp = await self._execute_body(index, body)
 
         def _keys(bucket: Dict[str, Any], agg: str) -> List[Any]:
             return [b.get("key") for b in (bucket.get(agg) or {}).get("buckets", [])]
@@ -897,8 +730,9 @@ class WazuhIndexerClient:
         Returns:
             Vulnerability data matching the criteria
         """
-        query = self._vulnerability_query(agent_id, severity, cve_id, package_name, min_score)
-        result = await self._search(VULNERABILITY_INDEX, query, size=limit)
+        v5 = await self._is_v5()
+        query = self._vulnerability_query(agent_id, severity, cve_id, package_name, min_score, v5=v5)
+        result = await self._search(wcs.VULNERABILITY_INDEX if v5 else VULNERABILITY_INDEX, query, size=limit)
 
         # Transform to standard format
         hits = result.get("hits", {})
@@ -919,10 +753,7 @@ class WazuhIndexerClient:
                     "under_evaluation": source.get("vulnerability", {}).get("under_evaluation"),
                     "detected_at": source.get("vulnerability", {}).get("detected_at"),
                     "published_at": source.get("vulnerability", {}).get("published_at"),
-                    "agent": {
-                        "id": (source.get("agent") or {}).get("id"),
-                        "name": (source.get("agent") or {}).get("name"),
-                    },
+                    "agent": wcs.vulnerability_agent(source),
                     "package": {
                         "name": source.get("package", {}).get("name"),
                         "version": source.get("package", {}).get("version"),
@@ -955,19 +786,20 @@ class WazuhIndexerClient:
             Summary with counts by severity
         """
         await self._ensure_initialized()
+        v5 = await self._is_v5()
 
         filters: List[Dict[str, Any]] = []
         if agent_id:
-            filters.append({"term": {"agent.id": agent_id}})
+            filters.append({"term": {wcs.AGENT_ID if v5 else "agent.id": agent_id}})
         if detected_since:
             filters.append({"range": {"vulnerability.detected_at": {"gte": detected_since}}})
         query = {"bool": {"filter": filters}} if filters else None
 
         # Use aggregation query via circuit breaker (custom body with size=0)
         if self._circuit_breaker is not None:
-            result = await self._circuit_breaker._call(self._execute_agg_search, query)
+            result = await self._circuit_breaker._call(self._execute_agg_search, query, v5)
         else:
-            result = await self._execute_agg_search(query)
+            result = await self._execute_agg_search(query, v5)
 
         # Parse aggregations
         aggs = result.get("aggregations", {})
@@ -989,15 +821,16 @@ class WazuhIndexerClient:
             }
         }
 
-    async def _execute_agg_search(self, query: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def _execute_agg_search(self, query: Optional[Dict[str, Any]] = None, v5: bool = False) -> Dict[str, Any]:
         """Execute vulnerability aggregation query (called within circuit breaker)."""
         await self._ensure_initialized()
-        url = f"{self.base_url}/{self._qualified(VULNERABILITY_INDEX)}/_search"
+        index = wcs.VULNERABILITY_INDEX if v5 else VULNERABILITY_INDEX
+        url = f"{self.base_url}/{self._qualified(index)}/_search"
         body: Dict[str, Any] = {
             "size": 0,
             "aggs": {
                 "by_severity": {"terms": {"field": "vulnerability.severity", "size": 10}},
-                "by_agent": {"cardinality": {"field": "agent.id"}},
+                "by_agent": {"cardinality": {"field": wcs.AGENT_ID if v5 else "agent.id"}},
                 "total_vulnerabilities": {"value_count": {"field": "vulnerability.id"}},
             },
         }
@@ -1015,6 +848,121 @@ class WazuhIndexerClient:
             raise ValueError(f"Vulnerability summary query failed: {e.response.status_code}")
         except (httpx.ConnectError, httpx.TimeoutException):
             raise ConnectionError(f"Cannot connect to Wazuh Indexer at {self.host}:{self.port}")
+
+    # ------------------------------------------------------------------
+    # Wazuh 5.x state indices (the 4.x Manager API endpoints they replace
+    # were removed in 5.0: /syscollector, /syscheck, /sca, /rules)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _manager_list(items: List[Dict[str, Any]], total: int) -> Dict[str, Any]:
+        """Wrap items in the Manager API list response shape."""
+        return {
+            "data": {
+                "affected_items": items,
+                "total_affected_items": total,
+                "total_failed_items": 0,
+                "failed_items": [],
+            }
+        }
+
+    async def _aggregate(self, index: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        await self._ensure_initialized()
+        if self._circuit_breaker is not None:
+            return await self._circuit_breaker._call(self._execute_body, index, body)
+        return await self._execute_body(index, body)
+
+    async def get_inventory(
+        self, kind: str, agent_id: str, limit: int = 100, filters: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """Syscollector inventory of one agent from wazuh-states-inventory-<kind>.
+
+        kind is "processes", "ports" or "packages"; filters are exact term matches on WCS
+        fields (e.g. {"process.pid": 42}). Items have the Manager API's 4.x shape.
+        """
+        adapters = {"processes": wcs.process_item, "ports": wcs.port_item, "packages": wcs.package_item}
+        if kind not in adapters:
+            raise ValueError(f"Unknown inventory kind {kind!r}")
+        clauses: List[Dict[str, Any]] = [{"term": {wcs.AGENT_ID: agent_id}}]
+        for field, value in (filters or {}).items():
+            clauses.append({"term": {field: value}})
+        result = await self._search(wcs.INVENTORY_INDEX[kind], {"bool": {"filter": clauses}}, size=limit)
+        hits = result.get("hits", {})
+        items = [adapters[kind](hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return self._manager_list(items, self._total_hits(hits, len(items)))
+
+    async def get_fim_files(self, agent_id: str, path: Optional[str] = None, limit: int = 100) -> Dict[str, Any]:
+        """FIM state of one agent's files (wazuh-states-fim-files), in the GET /syscheck shape."""
+        clauses: List[Dict[str, Any]] = [{"term": {wcs.AGENT_ID: agent_id}}]
+        if path:
+            clauses.append({"term": {"file.path": path}})
+        result = await self._search(wcs.FIM_FILES_INDEX, {"bool": {"filter": clauses}}, size=limit)
+        hits = result.get("hits", {})
+        items = [wcs.fim_file_item(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return self._manager_list(items, self._total_hits(hits, len(items)))
+
+    async def get_sca_policies(self, agent_id: str, limit: int = 100) -> Dict[str, Any]:
+        """SCA policy results of one agent in the GET /sca/{agent_id} shape.
+
+        wazuh-states-sca holds one document per check, so the per-policy pass/fail counts
+        the Manager used to return are aggregated here.
+        """
+        body: Dict[str, Any] = {
+            "size": 0,
+            "query": {"bool": {"filter": [{"term": {wcs.AGENT_ID: agent_id}}]}},
+            "aggs": {
+                "policies": {
+                    "terms": {"field": "policy.id", "size": limit},
+                    "aggs": {
+                        "info": {"top_hits": {"size": 1, "_source": ["policy"]}},
+                        "results": {"terms": {"field": "check.result", "size": 10}},
+                    },
+                }
+            },
+        }
+        resp = await self._aggregate(wcs.SCA_INDEX, body)
+        policies = []
+        for bucket in ((resp.get("aggregations") or {}).get("policies") or {}).get("buckets", []):
+            hits = (bucket.get("info") or {}).get("hits", {}).get("hits", [])
+            policy = ((hits[0].get("_source") or {}).get("policy") or {}) if hits else {}
+            policy = {"id": bucket.get("key"), **policy}
+            counts = {b.get("key"): b.get("doc_count", 0) for b in (bucket.get("results") or {}).get("buckets", [])}
+            policies.append(wcs.sca_policy_summary(policy, counts, bucket.get("doc_count", 0)))
+        return self._manager_list(policies, len(policies))
+
+    async def get_sca_checks(self, agent_id: str, policy_id: str, limit: int = 1000) -> Dict[str, Any]:
+        """SCA checks of one policy on one agent, in the GET /sca/{id}/checks/{policy} shape."""
+        query = {"bool": {"filter": [{"term": {wcs.AGENT_ID: agent_id}}, {"term": {"policy.id": policy_id}}]}}
+        result = await self._search(wcs.SCA_INDEX, query, size=limit)
+        hits = result.get("hits", {})
+        items = [wcs.sca_check_item(hit.get("_source") or {}) for hit in hits.get("hits", [])]
+        return self._manager_list(items, self._total_hits(hits, len(items)))
+
+    async def get_rules_summary(self, top_groups: int = 20) -> Dict[str, Any]:
+        """Detection rule counts by severity and tag from wazuh-threatintel-rules (5.x ruleset)."""
+        body: Dict[str, Any] = {
+            "size": 0,
+            "track_total_hits": True,
+            "aggs": {
+                "by_level": {"terms": {"field": "document.level", "size": 10}},
+                "by_tag": {"terms": {"field": "document.tags", "size": top_groups}},
+            },
+        }
+        resp = await self._aggregate(wcs.RULES_INDEX, body)
+        aggs = resp.get("aggregations") or {}
+        by_severity = {b.get("key"): b.get("doc_count", 0) for b in (aggs.get("by_level") or {}).get("buckets", [])}
+        return {
+            "data": {
+                "total_rules": self._total_hits(resp.get("hits", {})),
+                "by_severity": by_severity,
+                "by_level": {
+                    wcs.severity_level(k): v for k, v in by_severity.items() if wcs.severity_level(k) is not None
+                },
+                "top_groups": {
+                    b.get("key"): b.get("doc_count", 0) for b in (aggs.get("by_tag") or {}).get("buckets", [])
+                },
+            }
+        }
 
     async def health_check(self) -> Dict[str, Any]:
         """

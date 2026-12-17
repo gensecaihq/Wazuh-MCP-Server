@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Check the Manager API endpoints this server calls against Wazuh's published API specifications.
 
-    python tools/check_wazuh_api.py                 # newest 4.x release
-    python tools/check_wazuh_api.py 4.8.0 4.14.11   # these releases
+    python tools/check_wazuh_api.py                 # newest 4.x and 5.x releases
+    python tools/check_wazuh_api.py 4.8.0 5.0.0     # these releases
     python tools/check_wazuh_api.py --all           # every release from 4.8.0
+
+4.x releases are checked against ENDPOINTS, 5.x releases against ENDPOINTS_V5 (Wazuh 5.0 removed
+the syscollector, syscheck, SCA, rules, /manager/* and active-response endpoints; the server
+reads that data from the Indexer and uses the /cluster/{node_id}/* equivalents).
 
 Exits 1 when an endpoint, a query parameter we send, or the RBAC action we document is missing
 or different, or when the newest release is outside the range in WAZUH_COMPATIBILITY.md.
@@ -19,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 SPEC_URL = "https://raw.githubusercontent.com/wazuh/wazuh/v{}/api/api/spec/spec.yaml"
-TAGS_URL = "https://api.github.com/repos/wazuh/wazuh/git/matching-refs/tags/v4."
+TAGS_URL = "https://api.github.com/repos/wazuh/wazuh/git/matching-refs/tags/v"
 MIN_VERSION = (4, 8, 0)
 
 # (method, path): (query parameters the server sends, RBAC actions documented for the endpoint).
@@ -31,6 +35,7 @@ ENDPOINTS = {
     ("get", "/groups/{group_id}/configuration"): ((), ("group:read",)),
     ("get", "/syscollector/{agent_id}/processes"): (("limit", "q"), ("syscollector:read",)),
     ("get", "/syscollector/{agent_id}/ports"): (("limit",), ("syscollector:read",)),
+    ("get", "/syscollector/{agent_id}/packages"): (("architecture", "limit", "name"), ("syscollector:read",)),
     ("get", "/syscheck/{agent_id}"): (("q",), ("syscheck:read",)),
     ("get", "/sca/{agent_id}"): ((), ("sca:read",)),
     ("get", "/sca/{agent_id}/checks/{policy_id}"): ((), ("sca:read",)),
@@ -49,12 +54,34 @@ ENDPOINTS = {
     ("put", "/manager/restart"): ((), ("manager:read", "manager:restart")),
 }
 
+# Endpoints the server calls on a Wazuh 5.x Manager
+ENDPOINTS_V5 = {
+    ("post", "/security/user/authenticate"): ((), ()),
+    ("get", "/"): ((), ()),
+    ("get", "/agents"): (("agents_list", "limit", "select", "status"), ("agent:read",)),
+    ("get", "/groups/{group_id}/configuration"): ((), ("group:read",)),
+    ("get", "/cluster/healthcheck"): ((), ("cluster:read",)),
+    ("get", "/cluster/nodes"): ((), ("cluster:read",)),
+    ("get", "/cluster/status"): ((), ("cluster:status",)),
+    ("get", "/cluster/local/info"): ((), ("cluster:read",)),
+    ("get", "/cluster/{node_id}/logs"): (("level", "limit", "search"), ("cluster:read",)),
+    ("get", "/cluster/{node_id}/daemons/stats"): ((), ("cluster:read",)),
+    ("put", "/agents/{agent_id}/restart"): ((), ("agent:restart",)),
+    ("put", "/cluster/restart"): (("nodes_list",), ("cluster:read", "cluster:restart")),
+}
+
 # Keys of the PUT /active-response body
 ACTIVE_RESPONSE_BODY = {"command", "arguments", "alert"}
 
 
-def check_spec(spec: dict) -> list:
-    """Return the differences between a parsed specification and what the server relies on."""
+def check_spec(spec: dict, endpoints: dict = None) -> list:
+    """Return the differences between a parsed specification and what the server relies on.
+
+    `endpoints` defaults to the table for the specification's major version.
+    """
+    if endpoints is None:
+        major = str((spec.get("info") or {}).get("version", "4")).lstrip("v").split(".")[0]
+        endpoints = ENDPOINTS_V5 if major == "5" else ENDPOINTS
 
     def resolve(node: dict) -> dict:
         while "$ref" in node:
@@ -65,7 +92,7 @@ def check_spec(spec: dict) -> list:
         return node
 
     problems = []
-    for (method, path), (params, rbac) in ENDPOINTS.items():
+    for (method, path), (params, rbac) in endpoints.items():
         item = spec["paths"].get(path, {})
         operation = item.get(method)
         name = f"{method.upper()} {path}"
@@ -83,6 +110,8 @@ def check_spec(spec: dict) -> list:
         actions = {a["$ref"].split("/")[-1] for a in operation.get("x-rbac-actions") or []}
         if actions != set(rbac):
             problems.append(f"{name}: RBAC actions are {sorted(actions)}, documented {sorted(rbac)}")
+    if ("put", "/active-response") not in endpoints:
+        return problems
     body = set(resolve(spec["components"]["schemas"].get("ActiveResponseBody", {})).get("properties", {}))
     if not ACTIVE_RESPONSE_BODY <= body:
         problems.append(f"PUT /active-response: body accepts {sorted(body)}")
@@ -104,13 +133,15 @@ def _get(url: str) -> bytes:
 
 def released_versions() -> list:
     refs = [r["ref"].removeprefix("refs/tags/v") for r in json.loads(_get(TAGS_URL))]
-    versions = sorted(_version(r) for r in refs if re.fullmatch(r"4\.\d+\.\d+", r))
+    versions = sorted(_version(r) for r in refs if re.fullmatch(r"[45]\.\d+\.\d+", r))
     return [".".join(map(str, v)) for v in versions if v >= MIN_VERSION]
 
 
-def documented_maximum() -> str:
+def documented_maximum(major: str = "4") -> str:
+    """Newest release of a major version in WAZUH_COMPATIBILITY.md's support table."""
     text = (Path(__file__).resolve().parent.parent / "WAZUH_COMPATIBILITY.md").read_text(encoding="utf-8")
-    return re.search(r"\| 4\.8\.0 – (4\.\d+\.\d+) \|", text)[1]
+    match = re.search(rf"\| ({major}\.\d+\.\d+)(?: – ({major}\.\d+\.\d+))? \| Supported", text)
+    return match[2] or match[1]
 
 
 def main() -> int:
@@ -125,13 +156,15 @@ def main() -> int:
     versions = args.versions
     if not versions:
         released = released_versions()
-        versions = released if args.all else released[-1:]
-        if _version(released[-1]) > _version(documented_maximum()):
-            print(f"Wazuh {released[-1]} is out; WAZUH_COMPATIBILITY.md stops at {documented_maximum()}")
-            failed = True
+        newest = {major: [v for v in released if v.startswith(f"{major}.")][-1:] for major in ("4", "5")}
+        versions = released if args.all else newest["4"] + newest["5"]
+        for major, latest in newest.items():
+            if latest and _version(latest[0]) > _version(documented_maximum(major)):
+                print(f"Wazuh {latest[0]} is out; WAZUH_COMPATIBILITY.md stops at {documented_maximum(major)}")
+                failed = True
     for version in versions:
         spec = yaml.load(_get(SPEC_URL.format(version)), getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-        problems = check_spec(spec)
+        problems = check_spec(spec, ENDPOINTS_V5 if version.startswith("5.") else ENDPOINTS)
         print(f"{version}: {'ok' if not problems else ''}")
         for problem in problems:
             print(f"  {problem}")

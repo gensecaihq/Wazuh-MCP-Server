@@ -377,7 +377,7 @@ def _ar_client(monkeypatch=None, protected=""):
 
     if monkeypatch is not None:
         monkeypatch.setenv("WAZUH_PROTECTED_IPS", protected)
-    return WazuhClient(WazuhConfig(wazuh_host="10.0.0.1", wazuh_user="u", wazuh_pass="p"))
+    return WazuhClient(WazuhConfig(wazuh_host="10.0.0.1", wazuh_user="u", wazuh_pass="p", wazuh_api_version="4"))
 
 
 class TestBlockIpGuardrails:
@@ -634,7 +634,7 @@ class TestCheckBlockedIpScopesAgent:
         from wazuh_mcp_server.api.wazuh_client import WazuhClient
         from wazuh_mcp_server.config import WazuhConfig
 
-        client = WazuhClient(WazuhConfig(wazuh_host="h", wazuh_user="u", wazuh_pass="p"))
+        client = WazuhClient(WazuhConfig(wazuh_host="h", wazuh_user="u", wazuh_pass="p", wazuh_api_version="4"))
         seen = {}
 
         class _Idx:

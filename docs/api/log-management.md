@@ -1,6 +1,6 @@
 # Manager Logs
 
-Two tools in the `system` toolset read the Wazuh Manager's own log (`ossec.log`) through the Manager API. They do not search alerts or agent events; for those, use [`search_security_events`](alerts.md#search_security_events) and the other [alert tools](alerts.md).
+Two tools in the `system` toolset read the Wazuh Manager's own log (`ossec.log`) through the Manager API. On Wazuh 5.x, which removed `/manager/logs`, they read `GET /cluster/{node_id}/logs` for the node the server is connected to, with the same parameters and limits. They do not search alerts or agent events; for those, use [`search_security_events`](alerts.md#search_security_events) and the other [alert tools](alerts.md).
 
 | Tool | Purpose | Manager API endpoint |
 |------|---------|----------------------|

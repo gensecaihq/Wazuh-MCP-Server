@@ -1,6 +1,6 @@
 # Vulnerabilities
 
-Tools in the `vulnerabilities` toolset. All three read the `wazuh-states-vulnerabilities-*` index on the Wazuh Indexer. The Manager API's `/vulnerability` endpoint was removed in Wazuh 4.8.0, so these tools require Wazuh 4.8.0 – 4.14.11 with the vulnerability detection module enabled, and `WAZUH_INDEXER_HOST` configured. Without the Indexer they return an `isError` result.
+Tools in the `vulnerabilities` toolset. All three read vulnerability state on the Wazuh Indexer: `wazuh-states-vulnerabilities-*` on Wazuh 4.x, the `wazuh-states-vulnerabilities` alias on 5.x (agent fields under `wazuh.agent`, returned as `agent` as on 4.x). The Manager API's `/vulnerability` endpoint was removed in Wazuh 4.8.0, so these tools require Wazuh 4.8.0 – 4.14.11 or 5.0.0 with the vulnerability detection module enabled, and `WAZUH_INDEXER_HOST` configured. Without the Indexer they return an `isError` result.
 
 | Tool | Purpose |
 |------|---------|

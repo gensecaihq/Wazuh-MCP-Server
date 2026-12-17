@@ -36,7 +36,7 @@ If applicable, add screenshots to help explain your problem.
 
 **Versions**
  - Wazuh MCP Server: [e.g. 5.1.1]
- - Wazuh Manager / Indexer / affected agents: [e.g. 4.14.11; supported: 4.8.0 – 4.14.11]
+ - Wazuh Manager / Indexer / affected agents: [e.g. 4.14.11 or 5.0.0; supported: 4.8.0 – 4.14.11, 5.0.0]
 
 **Additional context**
 Add any other context about the problem here.

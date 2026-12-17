@@ -2,6 +2,8 @@
 
 Tools in the `compliance` toolset. They derive compliance-related indicators from Wazuh Security Configuration Assessment (SCA) results, alerts, vulnerability data and agent status.
 
+On Wazuh 5.x, which removed `/sca`, SCA results come from the Indexer's `wazuh-states-sca` index and are returned in the 4.x shape (`pass`, `fail`, `score`; check results `passed`, `failed`, `not applicable`), so these tools need `WAZUH_INDEXER_HOST`. The score is passed checks over passed and failed checks.
+
 These tools do not certify compliance. SCA checks measure configuration hardening, which is one input to a controls assessment. The outputs say so explicitly (`disclaimer`, `assessment`, `posture` fields), and none of them emits a pass/fail verdict for a framework as a whole.
 
 | Tool | Purpose | Data source |
