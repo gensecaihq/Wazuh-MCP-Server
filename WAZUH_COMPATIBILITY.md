@@ -7,7 +7,7 @@ Which Wazuh versions this server works with, which Wazuh APIs it calls, and what
 | Wazuh version | Status |
 |---|---|
 | 4.8.0 – 4.14.11 | Supported. The Wazuh Indexer is required for alert, vulnerability and alert-backed compliance tools. |
-| 5.x | Not supported. |
+| 5.x | Supported (beta, verified against 5.0.0-rc3). Auto-detected via `GET /` (`WAZUH_API_VERSION=auto`, or set `WAZUH_API_VERSION=5`). The Wazuh Indexer is required for findings, events, vulnerabilities, FIM, SCA, inventory (ports/processes), and Security Analytics rules. |
 | 4.0 – 4.7 | Not supported. Vulnerability data lives in the Manager API on these versions, and this server only reads it from the Indexer. |
 | < 4.0 | Not supported. |
 
@@ -39,6 +39,7 @@ What has been checked:
 | 4.14.9 | `disable-account` ignores usernames containing `@`, and no longer reports success when the account was not disabled | `wazuh_disable_user` refuses such names for agents from 4.14.9 |
 | 4.14.10 | `disable-account` supports macOS; a full vulnerability re-scan covers only connected agents and those the Manager's start disconnected | Findings of other disconnected agents may be out of date |
 | 4.14.11 | Firewall scripts no longer ignore failed commands; the snort decoder no longer truncates `srcip` or keeps the port in `dstip` | Snort alerts indexed by earlier versions may not match `srcip`/`dstip` filters |
+| 5.0.0+ | Wazuh Common Schema (WCS), `wazuh-findings-v5-*` / `wazuh-events-v5-*`, and `wazuh-states-*` replace `wazuh-alerts-*` and legacy Manager endpoints (`/rules`, `/decoders`, `/lists`, `/syscollector`, `/syscheck`, `/sca`, `/manager/*`) | Auto-detected via `GET /` (or set `WAZUH_API_VERSION=5`). Alerts/findings, FIM, SCA, and inventory (ports/processes) are transparently routed to the Indexer (`wazuh.agent.id`, `wazuh.rule.*`, `@timestamp`); `/rules` queries OpenSearch Security Analytics (requires `cluster:admin/opensearch/securityanalytics/rule/search`); `/decoders` and `/lists` return a clear v5 removal error |
 
 ## Where data comes from
 
