@@ -55,7 +55,7 @@ The old HTTP+SSE transport (2024-11-05) is not available; clients must use Strea
 | `server/discover` | Implemented | Returns `supportedVersions` (all five), `capabilities` (`tools`, `prompts`, `resources`, `completions`), `instructions`, `resultType`, `ttlMs: 3600000`, `cacheScope: "private"`, and `serverInfo` in `_meta` |
 | `resultType` on results | `"complete"` on every modern success result | `handle_modern_request` |
 | CacheableResult hints | `ttlMs` and `cacheScope: "private"` on `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/read`, `resources/templates/list` | `CACHEABLE_METHOD_TTLS` |
-| `serverInfo` | `_meta["io.modelcontextprotocol/serverInfo"] = {"name":"Wazuh MCP Server","version":"4.3.0"}` | discover response |
+| `serverInfo` | `_meta["io.modelcontextprotocol/serverInfo"] = {"name":"Wazuh MCP Server","version":"5.1.1"}` | discover response |
 | Modern header without `_meta` | HTTP 400, `-32020` | see below |
 | `MCP-Protocol-Version` vs `_meta` mismatch | HTTP 400, `-32020` | `handle_modern_request` |
 | `Mcp-Method` must match body `method` | HTTP 400, `-32020` | see below |
@@ -117,7 +117,7 @@ in-flight calls are not interrupted).
 
 | List | Count |
 |---|---|
-| Tools | 55 with a write-scoped token (41 read, 14 write); 41 with a read-only token. A clusters file adds `list_wazuh_clusters`. `WAZUH_TOOLSETS`/`WAZUH_DISABLED_TOOLS` reduce the list. |
+| Tools | 56 with a write-scoped token (42 read, 14 write); 42 with a read-only token. A clusters file adds `list_wazuh_clusters`. `WAZUH_TOOLSETS`/`WAZUH_DISABLED_TOOLS` reduce the list. |
 | Prompts | 5 |
 | Resources | 6 (`wazuh://manager/info`, `wazuh://agents/summary`, `wazuh://alerts/recent`, `wazuh://cluster/status`, `wazuh://rules/summary`, `wazuh://vulnerabilities/critical`) |
 | Resource templates | 3 (`wazuh://agents/{agent_id}/info`, `.../alerts`, `.../vulnerabilities`) |
@@ -129,8 +129,9 @@ in-flight calls are not interrupted).
   `openWorldHint: false`. Read tools: `readOnlyHint: true`, `openWorldHint` true only for
   `search_external_context`.
 - Every `inputSchema` has `additionalProperties: false`; undeclared arguments are refused.
-- When `WAZUH_REQUIRE_ACTION_CONFIRMATION` is on (the default with `ENVIRONMENT=production`),
-  write tools declare a boolean `confirm` argument and refuse to run without `confirm=true`.
+- Write tools declare a boolean `confirm` argument to every token with `wazuh:write`. While
+  `WAZUH_REQUIRE_ACTION_CONFIRMATION` is on (the default with `ENVIRONMENT=production`) they refuse
+  to run without `confirm=true`.
 - Business refusals (missing scope, confirmation required, disabled tool, unknown argument) and
   tool failures such as a guard-rail refusal are tool results with `isError: true`, for example:
 

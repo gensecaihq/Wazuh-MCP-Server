@@ -41,8 +41,6 @@ python deploy.py cleanup    # docker compose down --volumes --remove-orphans
 4. Builds with `--pull`, starts with `--wait`, and runs health checks.
 5. Prints the API key and a `curl` command for `/auth/token`.
 
-`install.sh` and `deploy-production.sh` are deprecated and target an old version. Use `docker compose` or `deploy.py`.
-
 ### Published image
 
 Release builds are pushed to `ghcr.io/gensecaihq/wazuh-mcp-server`, tagged `<version>` (for example `5.1.1`), `<major>.<minor>` and `v<version>`. Builds from `main` are also tagged `latest`. The image runs as UID 1000 and defaults to `ENVIRONMENT=production`.
@@ -59,7 +57,7 @@ docker compose down --timeout 30
 
 `docker compose restart` does not re-read `.env`. Use `docker compose up -d` after any configuration change.
 
-On `SIGTERM` the server waits up to 20 seconds for open connections, such as SSE streams, before shutting down. `compose.yml` does not set `stop_grace_period`, so Docker's default of 10 seconds applies. Pass `--timeout 30` to `docker compose down` or `stop` to allow a full graceful shutdown.
+On `SIGTERM` the server waits up to 20 seconds for open connections, such as SSE streams, before shutting down. `compose.yml` sets `stop_grace_period: 30s`, which covers it.
 
 ### Running more than one instance
 
@@ -148,15 +146,15 @@ docker compose logs wazuh-main-server | grep -E 'ERROR|WARNING'
 Each call to a `wazuh:write` tool writes two `WARNING` records on the `wazuh_mcp_server.audit` logger:
 
 ```text
-AUDIT: tool=<name> client=<principal> session=<id> args={...}
-AUDIT_OUTCOME: tool=<name> outcome=success|failure principal=<principal> session=<id> duration_ms=<n> args={...}
+AUDIT: tool=<name> client=<principal> session=<id> cluster=<id> args={...}
+AUDIT_OUTCOME: tool=<name> outcome=success|failure principal=<principal> session=<id> cluster=<id> duration_ms=<n> args={...}
 ```
 
 ```bash
 docker compose logs wazuh-main-server | grep -E 'AUDIT(_OUTCOME)?:'
 ```
 
-The principal is `env-<hash>` for `MCP_API_KEY`, the entry's `id` for `API_KEYS`, and `oauth:<client>:<subject>` for OAuth, where the subject is the API key id or, with an identity provider, the user identity chosen by `OAUTH_IDP_SUBJECT_CLAIM`. Forward these records to your SIEM if you need to keep them. Container logs are rotated.
+The principal is `jwt:env-<hash>` for `MCP_API_KEY`, `jwt:<id>` for an `API_KEYS` entry, and `oauth:<client>:<subject>` for OAuth, where the subject is the API key id or, with an identity provider, the user identity chosen by `OAUTH_IDP_SUBJECT_CLAIM`. Forward these records to your SIEM if you need to keep them. Container logs are rotated.
 
 ## Maintenance
 
@@ -242,7 +240,7 @@ curl -s -X POST $BASE/mcp "${H[@]}" -H "MCP-Session-Id: $SID" \
 curl -s -X DELETE $BASE/mcp -H "Authorization: Bearer $TOKEN" -H "MCP-Session-Id: $SID"   # 204
 ```
 
-`tools/list` returns only the tools the token's scopes allow: 41 for a read-only key, 55 with `wazuh:write`, fewer if toolsets are restricted.
+`tools/list` returns only the tools the token's scopes allow: 42 for a read-only key, 56 with `wazuh:write`, fewer if toolsets are restricted.
 
 ## Capacity and tuning
 

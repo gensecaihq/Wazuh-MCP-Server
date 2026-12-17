@@ -11,7 +11,7 @@ The server reads `WAZUH_CLUSTERS_FILE` (default `./config/clusters.json`, relati
 | Clusters | One, from `WAZUH_HOST`, `WAZUH_INDEXER_HOST`, … | The environment cluster (id `default`) plus one per file entry |
 | Tool arguments | Unchanged | Every tool except `list_wazuh_clusters` gains an optional `cluster_id` |
 | `list_wazuh_clusters` | Not listed | Listed (in the `system` toolset) |
-| Tool count | 55 | 56 |
+| Tool count | 56 | 57 |
 
 `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS` are still required in multi-cluster mode (startup fails without them), because the environment cluster is always loaded as `default`. The id `default` is therefore reserved and cannot be used in the file.
 
@@ -175,7 +175,6 @@ The prefix applies only to Indexer queries (alerts, events, vulnerabilities). Ma
 ## Limitations
 
 - **Readiness:** `/ready` probes only the environment-configured cluster (`default`), even when `default_cluster` points elsewhere. It lists the configured clusters under `clusters` but does not check them. `/health` does not report clusters. Use `validate_wazuh_connection` with a `cluster_id` to test a specific cluster.
-- **Audit log:** write-tool audit entries record the tool, principal, session and arguments, but not the target `cluster_id`.
 - **Scopes:** RBAC is per token, not per cluster. A token with `wazuh:write` can run active response on every configured cluster.
 - **Connection settings:** `MAX_CONNECTIONS` and `REQUEST_TIMEOUT_SECONDS` apply only to the `default` cluster. File entries use `request_timeout_seconds` and a fixed limit of 10 concurrent Manager requests.
 - **Protected targets:** `WAZUH_PROTECTED_IPS` and the active-response switches (`WAZUH_ALLOW_MANAGER_AR`, `WAZUH_ALLOW_FLEET_AR`, `WAZUH_REQUIRE_ACTION_CONFIRMATION`, quarantine prefixes) apply to every cluster. Each cluster's own `wazuh_host` is protected from IP blocks when it is an IP address.

@@ -15,10 +15,12 @@ Needs PyYAML.
 """
 
 import argparse
+import http.client
 import json
 import os
 import re
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -127,8 +129,15 @@ def _get(url: str) -> bytes:
     token = os.environ.get("GITHUB_TOKEN")
     if token and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {token}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
-        return response.read()
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+                return response.read()
+        except (OSError, http.client.IncompleteRead):
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
+    raise AssertionError("unreachable")
 
 
 def released_versions() -> list:
@@ -141,16 +150,18 @@ def documented_maximum(major: str = "4") -> str:
     """Newest release of a major version in WAZUH_COMPATIBILITY.md's support table."""
     text = (Path(__file__).resolve().parent.parent / "WAZUH_COMPATIBILITY.md").read_text(encoding="utf-8")
     match = re.search(rf"\| ({major}\.\d+\.\d+)(?: – ({major}\.\d+\.\d+))? \| Supported", text)
+    if not match:
+        raise ValueError(f"No supported {major}.x row in the WAZUH_COMPATIBILITY.md support table")
     return match[2] or match[1]
 
 
 def main() -> int:
-    import yaml
-
     parser = argparse.ArgumentParser(description="Check the Wazuh API endpoints this server calls")
     parser.add_argument("versions", nargs="*")
     parser.add_argument("--all", action="store_true", help="every release from 4.8.0")
     args = parser.parse_args()
+
+    import yaml  # after argparse, so --help works without PyYAML
 
     failed = False
     versions = args.versions

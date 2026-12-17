@@ -1127,6 +1127,12 @@ class WazuhClient:
             result = await self._require_indexer_v5("package inventory").get_inventory(
                 "packages", agent_id, limit=100, filters=filters
             )
+            if not (result.get("data") or {}).get("affected_items"):
+                # An Indexer search for an unknown agent is just empty; 4.x answers it with an error.
+                # Ask the Manager, so not_found means "not installed", never "no such agent".
+                known = await self._request("GET", "/agents", params={"agents_list": agent_id, "select": "id"})
+                if not (known.get("data") or {}).get("affected_items"):
+                    raise ValueError(f"Agent {agent_id} not found")
         else:
             params: Dict[str, Any] = {"name": package_name, "limit": 100}
             if architecture:
@@ -2044,10 +2050,16 @@ class WazuhClient:
                 status = "active" if agents else "no_data"
 
             elif source == "stats":
-                # /manager/stats/analysisd returns data.affected_items[0].{...}, not data.{...}
+                # /manager/stats/analysisd returns data.affected_items[0].{...}, not data.{...};
+                # 5.x /cluster/{node}/daemons/stats lists every daemon, analysisd's counters in "global"
                 stats_items = stats_res.get("data", {}).get("affected_items", []) if stats_res else []
-                analysisd = stats_items[0] if stats_items else {}
-                events = analysisd.get("total_events_decoded", analysisd.get("events_decoded", 0))
+                analysisd = next(
+                    (i for i in stats_items if str(i.get("name", "")).endswith("analysisd")),
+                    stats_items[0] if stats_items else {},
+                )
+                events = analysisd.get("total_events_decoded", analysisd.get("events_decoded"))
+                if events is None:
+                    events = wcs.engine_counter(analysisd, "router.events.processed")
                 evidence_count = events if isinstance(events, int) else 0
                 score = 100 if evidence_count > 0 else 0
                 status = "active" if evidence_count > 0 else "no_data"

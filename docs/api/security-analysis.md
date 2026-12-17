@@ -98,7 +98,7 @@ Counts local alert sightings of an indicator and derives a coarse risk label fro
 ### Notes
 
 - No time bound. `occurrences` is the true match count; `max_alert_level` is taken from the newest 500 matches (`occurrences_sampled`).
-- `risk` is `high` when `max_alert_level` is 10 or more, `medium` when it is 5 to 9, and `low` otherwise (including no sightings).
+- `risk` is `high` when `max_alert_level` is 10 or more, `medium` when it is 5 to 9, and `low` otherwise (including no sightings). On Wazuh 5.x a severity is rated by the middle of its band: informational 2, low 4, medium 9, high 13, critical 15.
 
 ### Example
 
@@ -295,7 +295,7 @@ The window is 24 hours for `daily`, 7 days for `weekly`, 30 days for `monthly` a
 
 ### Notes
 
-- Without the Indexer, the `alerts`, `vulnerabilities` and `top_threats` sections are omitted. A section whose query fails contains `{"error": "..."}` instead of data; the report as a whole still succeeds.
+- Without the Indexer, the `alerts`, `vulnerabilities` and `top_threats` sections are omitted. A section whose query fails contains `{"error": "..."}` instead of data, except `top_threats`, which becomes an empty list, and `compliance_summary`, which is left out (agents whose SCA query fails are skipped); the report as a whole still succeeds.
 
 ### Example
 

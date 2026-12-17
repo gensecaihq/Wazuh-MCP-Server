@@ -8,12 +8,11 @@ import os
 import sys
 import subprocess
 import time
-import json
 import secrets
-import hashlib
+import re
 from pathlib import Path
-from datetime import datetime
-from typing import Optional, List, Dict
+from datetime import datetime, timezone
+from typing import Optional, List
 
 # ANSI colors (will be stripped on Windows if not supported)
 class Colors:
@@ -158,14 +157,14 @@ def setup_environment():
     for var in required_vars:
         value = values.get(var, '')
         # Placeholders from .env.example (e.g. https://your-wazuh-server.com) count as unset
-        if not value or 'your-' in value or 'example' in value or value.startswith('<'):
+        if not value or 'your-' in value or value.startswith('<') or re.search(r'(^|\.)example\.(com|org|net)$', value):
             missing_vars.append(var)
 
     if missing_vars:
         print_error("Please configure the following variables in .env:")
         for var in missing_vars:
             print(f"  - {var}")
-        print(f"\nEdit the .env file and run this script again.")
+        print("\nEdit the .env file and run this script again.")
         sys.exit(1)
 
     print_success("Environment configuration validated")
@@ -228,7 +227,7 @@ def build_and_deploy():
     print_step("Building and deploying MCP server...")
 
     # Set build metadata
-    os.environ['BUILD_DATE'] = datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
+    os.environ['BUILD_DATE'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     os.environ['VERSION'] = os.environ.get('VERSION', '5.1.1')
     os.environ['PYTHON_VERSION'] = os.environ.get('PYTHON_VERSION', '3.13')
 
@@ -310,9 +309,9 @@ def show_deployment_info(api_key: str):
 
     print(f"{Colors.CYAN}🔑 Authentication:{Colors.NC}")
     print(f"  • API Key: {api_key}")
-    print(f"  • Get JWT Token:")
+    print("  • Get JWT Token:")
     print(f'    curl -X POST http://localhost:{port}/auth/token \\')
-    print(f'      -H "Content-Type: application/json" \\')
+    print('      -H "Content-Type: application/json" \\')
     print(f'      -d \'{{"api_key":"{api_key}"}}\'')
     print()
 

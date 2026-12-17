@@ -13,8 +13,6 @@ docker-compose.yml
 .env
 .env.*
 !.env.example
-!.env.docker.template
-!docker/.env.docker
 
 # Python cache and artifacts
 __pycache__/
@@ -82,9 +80,12 @@ tmp/
 temp/
 .tmp/
 
-# Scripts that aren't needed in container
-scripts/
-!validate-production.py
+# Not needed in the image (it copies only requirements.txt and src/)
+compose.*.yml
+evals/
+tools/
+deploy.py
+deploy.bat
 
 # CI/CD files
 .travis.yml

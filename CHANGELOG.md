@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`get_agent_packages`** (#161): the installed version of one package on one agent, with architecture and inventory scan time, matched by exact name. Reports `installed` or `not_found`; a failed inventory query is an error.
 - `tools/check_wazuh_api.py` checks 5.x releases against the endpoints the server uses on 5.x, and the weekly workflow flags new 5.x releases.
 
+### Removed
+- Obsolete files: the deprecated `install.sh` and `deploy-production.sh`, the v2.1.0 STDIO installers under `installers/`, the 2025 branch/monorepo scripts in `tools/` (`branch-sync.py`, `release-coordinator.py`, `setup-monorepo.py`, `version-manager.py`), and the historical audit reports (`docs/AUDIT_FINDINGS.md`, `docs/archive/`). They remain in the git history. Deploy with `docker compose` or `deploy.py`.
+
 ### Documentation
 - The README and guides state the supported Wazuh range (4.8.0 – 4.14.11) and link to the differences between versions. The configuration reference no longer says Wazuh 4.8 removed an `/alerts` endpoint from the Manager; there was none to remove.
 

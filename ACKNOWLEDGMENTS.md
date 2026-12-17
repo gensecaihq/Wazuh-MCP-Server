@@ -16,13 +16,22 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 - **[@aiunmukto](https://github.com/aiunmukto)** — `.env.example`, an early CI workflow and the Glama registry listing (#12).
 - **[@Karibusan](https://github.com/Karibusan)** — dependency fixes (#38).
 - **[@lwsinclair](https://github.com/lwsinclair)** — MseeP.ai listing (#9).
-- **[@markeclaudio](https://github.com/markeclaudio)** — OpenID Connect sign-in at an external identity provider (#123), the protected-target check on every IP-blocking tool (#124), guard-rails on destructive tools: confirmation, fleet-wide and Manager targets, quarantine paths (#125), session-store bounds (#126), and Manager TLS verification by default with `WAZUH_CA_BUNDLE` (#127).
+- **[@markeclaudio](https://github.com/markeclaudio)** — OpenID Connect sign-in at an external identity provider (#123), the protected-target check on every IP-blocking tool (#124), guard-rails on destructive tools: confirmation, fleet-wide and Manager targets, quarantine paths (#125), session-store bounds (#126), and Manager TLS verification by default with `WAZUH_CA_BUNDLE` (#127), and limiting the operational endpoints to listed hosts (#141).
 - **[@firstof9](https://github.com/firstof9)** — Wazuh 5.x support: the `WAZUH_API_VERSION` setting, auto-detection of the Wazuh version from the Manager, and the first routing of 5.x queries to the WCS indices on the Indexer (#163, carried into #164).
 - **[@MilkyWay88](https://github.com/MilkyWay88)** and **[@taylorwalton](https://github.com/taylorwalton)** — early pull requests on configuration, logging and packaging.
 
+## Ideas and feature requests
+
+- **[@matveevandrey](https://github.com/matveevandrey)** — proposed and specified `get_agent_packages`, for checking the installed version of a package on an agent against an advisory when there is no vulnerability finding (#161).
+- **[@TimurSubasic](https://github.com/TimurSubasic)** — proposed multi-cluster support through OpenSearch Cross-Cluster Search, which became `clusters.json` and `ccs_prefix` (#77).
+- **[@lollko](https://github.com/lollko)** — proposed aggregated vulnerability results for large fleets, the `group_by` mode (#155), and reported the wildcard-search and standalone-Manager bugs fixed in 5.1.0 (#153, #154).
+- **[@yatuk](https://github.com/yatuk)** — proposed rule-group filtering for alert queries, which the ISO 27001 evidence fix needed (#86).
+- **[@kanylbullen](https://github.com/kanylbullen)** — requested the compact output mode (#64) and implemented it (#65).
+- **[@andreaconsadoriw](https://github.com/andreaconsadoriw)** — asked for the Streamable HTTP transport and n8n client compatibility (#57, #59).
+
 ## Bug reports and discussions
 
-[@cbassonbgroup](https://github.com/cbassonbgroup), [@cybersentinel-06](https://github.com/cybersentinel-06), [@daod-arshad](https://github.com/daod-arshad), [@mamema](https://github.com/mamema), [@marcolinux46](https://github.com/marcolinux46), [@matveevandrey](https://github.com/matveevandrey), [@punkpeye](https://github.com/punkpeye), [@tonyliu9189](https://github.com/tonyliu9189), [@Uberkarhu](https://github.com/Uberkarhu), [@bl4ck5w4n07](https://github.com/bl4ck5w4n07), [@gnix45](https://github.com/gnix45), [@hackdefendr](https://github.com/hackdefendr), [@melmasry1987](https://github.com/melmasry1987), [@Vasanth120v](https://github.com/Vasanth120v), [@wqfh](https://github.com/wqfh)
+[@4lexk](https://github.com/4lexk), [@bl4ck5w4n07](https://github.com/bl4ck5w4n07), [@cbassonbgroup](https://github.com/cbassonbgroup), [@cristi0204](https://github.com/cristi0204), [@cybersentinel-06](https://github.com/cybersentinel-06), [@daod-arshad](https://github.com/daod-arshad), [@gnix45](https://github.com/gnix45), [@hackdefendr](https://github.com/hackdefendr), [@InteraxisCA](https://github.com/InteraxisCA), [@Intrudr-Sec](https://github.com/Intrudr-Sec), [@khangcnttspkt](https://github.com/khangcnttspkt), [@korsakul-wq](https://github.com/korsakul-wq), [@mamema](https://github.com/mamema), [@marcolinux46](https://github.com/marcolinux46), [@matveevandrey](https://github.com/matveevandrey), [@melmasry1987](https://github.com/melmasry1987), [@N0zz](https://github.com/N0zz), [@naudski](https://github.com/naudski), [@nikopuf](https://github.com/nikopuf), [@punkpeye](https://github.com/punkpeye), [@reflectme-source](https://github.com/reflectme-source), [@siddhesh-001](https://github.com/siddhesh-001), [@SurakshithDT](https://github.com/SurakshithDT), [@tonyliu9189](https://github.com/tonyliu9189), [@Uberkarhu](https://github.com/Uberkarhu), [@Vasanth120v](https://github.com/Vasanth120v), [@Vsg0mes](https://github.com/Vsg0mes), [@wqfh](https://github.com/wqfh)
 
 ## Built on and works with
 

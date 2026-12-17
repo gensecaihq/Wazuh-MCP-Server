@@ -29,7 +29,8 @@ MCP client ──HTTPS──> reverse proxy (TLS) ──HTTP──> Wazuh MCP Se
                                                                     └─HTTPS──> Wazuh Indexer (:9200)
 ```
 
-- The server listens on **plain HTTP** (`MCP_HOST`/`MCP_PORT`, default `0.0.0.0:3000`). It has no
+- The server listens on **plain HTTP** (`MCP_HOST`/`MCP_PORT`, default `127.0.0.1:3000`;
+  `compose.yml` binds `0.0.0.0` inside the container and publishes on `${MCP_BIND:-127.0.0.1}`). It has no
   inbound TLS listener; terminate TLS at a reverse proxy.
 - It holds one Wazuh Manager API account and, optionally, one Indexer account per cluster.
   Every MCP client acts through those accounts, so the server's own authentication and scope
@@ -55,9 +56,9 @@ server at startup.
   several keys, one per user.
 - `MCP_API_KEY_SCOPES` sets the env key's scopes. It defaults to `wazuh:read`; write access
   must be granted explicitly (`wazuh:read wazuh:write`).
-- If no key is configured, the server generates one at startup: read+write outside production,
-  read-only (with a warning) when `ENVIRONMENT=production`. The generated key is printed only
-  when `ENVIRONMENT=development`; otherwise it cannot be used, so configure keys explicitly.
+- If no key is configured, the server generates a read-only one at startup (with a warning in
+  production). It is printed only when `ENVIRONMENT=development`; otherwise it cannot be used, so
+  configure keys explicitly.
 
 ### Bearer mode (`AUTH_MODE=bearer`)
 
@@ -271,8 +272,8 @@ Audit logging is always on. Each write-tool call produces two WARNING records on
 `wazuh_mcp_server.audit` logger:
 
 ```
-AUDIT: tool=wazuh_block_ip client=<principal> session=<session_id> args={...}
-AUDIT_OUTCOME: tool=wazuh_block_ip outcome=success principal=<principal> session=<session_id> duration_ms=<n> args={...}
+AUDIT: tool=wazuh_block_ip client=<principal> session=<session_id> cluster=<id> args={...}
+AUDIT_OUTCOME: tool=wazuh_block_ip outcome=success principal=<principal> session=<session_id> cluster=<id> duration_ms=<n> args={...}
 ```
 
 The first is written before the action runs, the second after it with the outcome. The
@@ -341,7 +342,8 @@ On Wazuh 5.0 the server calls fewer Manager endpoints, and needs:
 The Indexer account needs search access to `wazuh-alerts-*` and
 `wazuh-states-vulnerabilities-*` on 4.x, and to `wazuh-findings-v5*`, `wazuh-events-v5*`,
 `wazuh-states-*` and `wazuh-threatintel-rules` on 5.x (prefixed with the remote cluster name
-when `ccs_prefix` is used). It does not need write access.
+when `ccs_prefix` is used), and `cluster:monitor/health` for the `/ready` probe
+(`GET /_cluster/health`). It does not need write access.
 
 ## Container and deployment hardening
 

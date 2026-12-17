@@ -20,7 +20,8 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
-REM Run the Python deployment script with all arguments
+REM Run the Python deployment script with all arguments, from this script's folder
+cd /d "%~dp0"
 python deploy.py %*
 
 exit /b %ERRORLEVEL%
