@@ -241,6 +241,43 @@ The block tools also refuse `127.0.0.0/8`, `::1` and an IP-address `WAZUH_HOST` 
 
 Active-response results report `execution_status: "dispatched"`: Wazuh confirms the command was delivered to the agent, not that the script ran. Check the effect with the matching `wazuh_check_*` tool. Blocks stay in place until removed. A positive `duration` is refused, because Wazuh ignores the timeout for API-triggered active response.
 
+### Active response on Wazuh 5.x
+
+Wazuh 5.0 removed `PUT /active-response` and has no replacement endpoint. A response runs when an Alerting monitor of the **Active Response** type matches a finding; the monitor writes to the `wazuh-active-responses` data stream, and the Manager delivers the response to the agent on its next check-in. Wazuh's migration guide tells integrations to do exactly that: write a document and let a monitor pick it up.
+
+This server does the same when you set it up. It is off by default: without `WAZUH_AR_REQUEST_STREAM`, the action tools return an error on 5.x and write nothing.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `WAZUH_AR_REQUEST_STREAM` | *(none)* | Findings data stream the action tools write requests to on 5.x, such as `wazuh-findings-v5-mcp-requests`. It must start with `wazuh-findings-v5-`, because Active Response monitors may only watch findings indices. Any other value stops the server at startup. `ar_request_stream` in `clusters.json` sets it per cluster; it is not inherited |
+
+**Setup (once per Indexer):**
+
+1. Create the data stream. The Wazuh findings template already matches it:
+   ```
+   PUT _data_stream/wazuh-findings-v5-mcp-requests
+   ```
+2. Give the server's Indexer role the `index` action group on that stream. For the `wazuh_check_*` tools it also needs `read` on `wazuh-active-responses*`.
+3. For each action you want to allow, create an active response in **Explore → Active Responses**, then an **Active Response** monitor in **Explore → Alerting**. The monitor watches the request stream, runs every minute, matches `event.action is <action>`, and its trigger runs that active response:
+
+   | `event.action` | Tools | Active response | The script reads |
+   |---|---|---|---|
+   | `block-ip` | `wazuh_block_ip` with an agent, `wazuh_firewall_drop`, `wazuh_host_deny` | executable `block-ip` (`block-ip.exe` on Windows), Location **Local** | `source.ip` |
+   | `block-ip-all` | `wazuh_block_ip` with `all_agents=true` (still needs `WAZUH_ALLOW_FLEET_AR`) | executable `block-ip`, Location **All agents** | `source.ip` |
+   | `disable-account` | `wazuh_disable_user` | executable `disable-account`, Location **Local** | `user.name` |
+   | `isolate-host` | `wazuh_isolate_host` | your own script, Location **Local** | the agent |
+   | `kill-process` | `wazuh_kill_process` | your own script, Location **Local** | `process.pid` |
+   | `quarantine-file` | `wazuh_quarantine_file` | your own script, Location **Local** | `file.path` |
+
+   `block-ip` and `disable-account` are the stock 5.x scripts. Isolation, kill and quarantine have no stock script in 5.x; see Wazuh's guide to custom scripts for the JSON they receive. Use **Stateful** with a timeout if the action should be reverted automatically.
+4. Set `WAZUH_AR_REQUEST_STREAM` and restart the server.
+
+**What a request does.** The tool runs the same checks as on 4.x (confirmation, protected IPs, agent `000`, fleet-wide blocks, quarantine paths, usernames), checks that the agent exists, and writes one finding to the stream. It carries `event.action`, the target fields, `wazuh.agent.id` and the tag `wazuh-mcp-ar-request`, and returns `execution_status: "requested"` with the request id. The response runs only if a monitor matches `event.action`, within the monitor's interval; the agent runs it on its next check-in. Muting or disabling the active response in the dashboard stops it. A monitor only sees documents written after its first run. Agents older than 5.0 receive no responses from a 5.x Manager.
+
+**Checking the effect.** `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation` and `wazuh_check_user_status` read `wazuh-active-responses` on 5.x, whatever triggered the response, and report the matching responses. A stateful response counts as active until its timeout has passed. `pending_requests` counts this server's requests that no response refers to yet: the monitor has not run, or no monitor matches. Wazuh records no result for a response, so the agent's `active-responses.log` remains the only proof the script ran.
+
+**Not available on 5.x.** The rollback tools (`wazuh_firewall_allow`, `wazuh_host_allow`, `wazuh_enable_user`, `wazuh_restore_file` and the others) and the generic `wazuh_active_response` tool return an error: 5.x reverts a response only when a stateful timeout expires. The alert tools leave the request findings out; the Wazuh dashboard's findings views include them.
+
 ## Optional integrations
 
 | Variable | Default | Description |

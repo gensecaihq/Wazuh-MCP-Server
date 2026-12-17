@@ -6,7 +6,7 @@ Adds Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. A new read tool, `get_ag
 
 - `WAZUH_API_VERSION` (`auto`, `4`, `5`) and `api_version` in `clusters.json` skip the check.
 - Upgrading a Manager from 4.x to 5.0 needs no change here, but most tools then need the Indexer, and its account needs read access to `wazuh-findings-v5*`, `wazuh-events-v5*`, `wazuh-states-*` and `wazuh-threatintel-rules`.
-- On 5.x the active-response tools return an error, because 5.0 has no API to run active response; responses are configured as Indexer monitors in the Wazuh dashboard.
+- 5.0 has no API to run active response. On 5.x the action tools return an error unless you set up Active Response monitors and `WAZUH_AR_REQUEST_STREAM` ([setup](docs/configuration.md#active-response-on-wazuh-5x)); the rollback tools always do. The `wazuh_check_*` tools read the `wazuh-active-responses` data stream.
 - Alerts migrated from 4.x into `wazuh-legacy-4x-alerts-*` are not searched.
 
 See [Wazuh 5.x](WAZUH_COMPATIBILITY.md#wazuh-5x).

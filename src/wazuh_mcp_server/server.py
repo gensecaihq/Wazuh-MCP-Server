@@ -879,6 +879,7 @@ wazuh_config = WazuhConfig(
     wazuh_port=config.WAZUH_PORT,
     verify_ssl=config.wazuh_tls_verify,
     wazuh_api_version=config.WAZUH_API_VERSION,
+    wazuh_ar_request_stream=config.WAZUH_AR_REQUEST_STREAM,
     # Wazuh Indexer settings (required for vulnerability tools in Wazuh 4.8.0+)
     wazuh_indexer_host=config.WAZUH_INDEXER_HOST if config.WAZUH_INDEXER_HOST else None,
     wazuh_indexer_port=config.WAZUH_INDEXER_PORT,
@@ -2838,7 +2839,7 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
         # Verification Tools (5 tools)
         {
             "name": "wazuh_check_blocked_ip",
-            "description": "Check if an IP was blocked by searching active response alert history (not live firewall state)",
+            "description": "Check if an IP was blocked from active-response history (4.x alerts, 5.x wazuh-active-responses), not live firewall state",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2850,7 +2851,7 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
         },
         {
             "name": "wazuh_check_agent_isolation",
-            "description": "Check agent isolation status via connectivity and active response alert history (not live network state)",
+            "description": "Check agent isolation status via connectivity and active-response history (not live network state)",
             "inputSchema": {
                 "type": "object",
                 "properties": {"agent_id": {"type": "string", "description": "ID of the agent to check"}},
@@ -2871,7 +2872,7 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
         },
         {
             "name": "wazuh_check_user_status",
-            "description": "Check if a user account was disabled by searching active response alert history (not live OS state)",
+            "description": "Check if a user account was disabled from active-response history (not live OS state)",
             "inputSchema": {
                 "type": "object",
                 "properties": {

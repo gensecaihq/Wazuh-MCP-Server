@@ -7,7 +7,7 @@ Which Wazuh versions this server works with, which Wazuh APIs it calls, and what
 | Wazuh version | Status |
 |---|---|
 | 4.8.0 – 4.14.11 | Supported. The Wazuh Indexer is required for alert, vulnerability and alert-backed compliance tools. |
-| 5.0.0 | Supported. The Wazuh Indexer is required for most tools (see [Wazuh 5.x](#wazuh-5x)). Checked against the published 5.0.0 API specification and index templates; not yet run against a live 5.0 deployment. |
+| 5.0.0 | Supported. The Wazuh Indexer is required for most tools (see [Wazuh 5.x](#wazuh-5x)). Checked against the published 5.0.0 API specification and index templates. The read tools were run against a live 5.0.0-rc3 deployment ([#164](https://github.com/gensecaihq/Wazuh-MCP-Server/pull/164#issuecomment-7820438101)); active-response requests have not been run live yet. |
 | Later 5.x | Not yet checked. The weekly compatibility workflow fails when one is released, until it has been checked. |
 | 4.0 – 4.7 | Not supported. Vulnerability data lives in the Manager API on these versions, and this server only reads it from the Indexer. |
 | < 4.0 | Not supported. |
@@ -83,15 +83,18 @@ What is different on 5.x:
 - **Rule IDs** are UUIDs, not numbers.
 - **Root `agent` and `rule` fields** of a WCS document describe what the log reports (for
   example a firewall's own rule). They are returned as `log_agent` and `log_rule`.
-- **Active response.** 5.0 has no API to run one: responses run from Alerting monitors on the
-  Indexer, configured in the Wazuh dashboard. The active-response tools (`wazuh_block_ip`,
-  `wazuh_isolate_host`, `wazuh_kill_process`, `wazuh_disable_user`, `wazuh_quarantine_file`,
-  `wazuh_active_response`, `wazuh_firewall_drop`, `wazuh_host_deny` and the rollback tools)
-  refuse on 5.x without sending anything. `wazuh_restart` still works.
-  `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation` and `wazuh_check_user_status` look for
-  4.x active-response alerts. On 5.x, executions are recorded in the `wazuh-active-responses`
-  data stream instead. These checks return an error on 5.x, so an empty search is never reported
-  as "not blocked". `wazuh_check_process` and `wazuh_check_file_quarantine` work.
+- **Active response.** 5.0 has no API to run one (`PUT /active-response` was removed with no
+  replacement): responses run from Alerting monitors of the Active Response type on the Indexer.
+  The action tools (`wazuh_block_ip`, `wazuh_isolate_host`, `wazuh_kill_process`,
+  `wazuh_disable_user`, `wazuh_quarantine_file`, `wazuh_firewall_drop`, `wazuh_host_deny`) can
+  request a response through such monitors once an administrator sets them up and sets
+  `WAZUH_AR_REQUEST_STREAM`; without it they return an error and write nothing. See
+  [Active response on Wazuh 5.x](docs/configuration.md#active-response-on-wazuh-5x). The rollback
+  tools and the generic `wazuh_active_response` tool always return an error on 5.x, which reverts
+  a response only when a stateful timeout expires. `wazuh_restart` works.
+  `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation` and `wazuh_check_user_status` read the
+  `wazuh-active-responses` data stream on 5.x, whatever triggered the response.
+  `wazuh_check_process` and `wazuh_check_file_quarantine` work.
 - **Weekly statistics** (`get_wazuh_weekly_stats`) have no 5.x source and return an error. Use
   `get_alerts_aggregated` over 7 days instead. `get_wazuh_remoted_stats` and
   `get_wazuh_log_collector_stats` both return the node's daemon statistics, which hold the
@@ -209,6 +212,8 @@ On Wazuh 5.x:
 | `wazuh-states-inventory-processes`, `-ports`, `-packages` | `get_agent_processes`, `get_agent_ports`, `get_agent_packages`, `wazuh_check_process` |
 | `wazuh-states-sca` | SCA, compliance and ISO 27001 tools |
 | `wazuh-threatintel-rules` | `get_wazuh_rules_summary` |
+| `wazuh-active-responses*` | `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_user_status`, with the events the responses refer to |
+| `WAZUH_AR_REQUEST_STREAM` (a `wazuh-findings-v5-<name>` data stream) | The only index the server writes to: active-response requests (`PUT <stream>/_create/<id>`), when set |
 
 The stateful indices are queried by their alias name. Wazuh rebuilds them behind the alias on a
 schema change, and a `-*` pattern would also match the old index during the rebuild.

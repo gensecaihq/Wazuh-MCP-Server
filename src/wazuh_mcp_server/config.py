@@ -176,6 +176,22 @@ def normalize_api_version(raw: Optional[str]) -> str:
     raise ConfigurationError(f"WAZUH_API_VERSION must be 'auto', '4' or '5', got '{raw}'")
 
 
+def normalize_ar_request_stream(raw: Optional[str]) -> Optional[str]:
+    """WAZUH_AR_REQUEST_STREAM: a wazuh-findings-v5-<name> data stream, or None when unset.
+
+    Active Response monitors may watch only wazuh-findings-v5* indices, and the Manager
+    accepts only events in wazuh-findings-v5-* / wazuh-events-v5-* indices.
+    """
+    value = (raw or "").strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"wazuh-findings-v5-[a-z0-9][a-z0-9._-]*", value):
+        raise ConfigurationError(
+            f"WAZUH_AR_REQUEST_STREAM must name a data stream like wazuh-findings-v5-mcp-requests, got '{raw}'"
+        )
+    return value
+
+
 @dataclass
 class WazuhConfig:
     """Wazuh configuration settings."""
@@ -190,6 +206,8 @@ class WazuhConfig:
     verify_ssl: Union[bool, str] = True  # httpx `verify`: bool or path to a CA bundle
     # Wazuh major version: "auto" reads it from GET / on the Manager; "4" or "5" skips the probe
     wazuh_api_version: str = "auto"
+    # Wazuh 5.x: findings data stream for active-response requests (None: action tools refuse on 5.x)
+    wazuh_ar_request_stream: Optional[str] = None
 
     # Indexer settings (optional)
     wazuh_indexer_host: Optional[str] = None
@@ -260,6 +278,7 @@ class WazuhConfig:
             wazuh_port=port,
             verify_ssl=verify_ssl,
             wazuh_api_version=normalize_api_version(os.getenv("WAZUH_API_VERSION")),
+            wazuh_ar_request_stream=normalize_ar_request_stream(os.getenv("WAZUH_AR_REQUEST_STREAM")),
             wazuh_indexer_host=normalized_indexer_host,
             wazuh_indexer_port=safe_int_env("WAZUH_INDEXER_PORT", "9200", min_val=1, max_val=65535),
             wazuh_indexer_user=os.getenv("WAZUH_INDEXER_USER"),
@@ -333,6 +352,7 @@ class ServerConfig:
     WAZUH_ALLOW_SELF_SIGNED: bool = False
     WAZUH_CA_BUNDLE: str = ""  # PEM file used to verify the Manager (and Indexer) certificate
     WAZUH_API_VERSION: str = "auto"  # "auto" (read from the Manager), "4" or "5"
+    WAZUH_AR_REQUEST_STREAM: Optional[str] = None  # 5.x active-response requests (wazuh-findings-v5-<name>)
 
     # Wazuh Indexer settings (Required for Wazuh 4.8.0+ vulnerability tools)
     WAZUH_INDEXER_HOST: str = ""
@@ -532,6 +552,7 @@ class ServerConfig:
             WAZUH_ALLOW_SELF_SIGNED=env_bool("WAZUH_ALLOW_SELF_SIGNED", False),
             WAZUH_CA_BUNDLE=ca_bundle,
             WAZUH_API_VERSION=normalize_api_version(os.getenv("WAZUH_API_VERSION")),
+            WAZUH_AR_REQUEST_STREAM=normalize_ar_request_stream(os.getenv("WAZUH_AR_REQUEST_STREAM")),
             # Wazuh Indexer settings (for vulnerability tools in Wazuh 4.8.0+)
             WAZUH_INDEXER_HOST=normalize_host(indexer_host_raw),
             WAZUH_INDEXER_PORT=validate_port(os.getenv("WAZUH_INDEXER_PORT", "9200"), "WAZUH_INDEXER_PORT"),

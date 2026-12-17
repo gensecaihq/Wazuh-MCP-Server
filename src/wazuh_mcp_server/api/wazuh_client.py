@@ -10,6 +10,7 @@ import os
 import re
 import ssl
 import time
+import uuid
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -248,6 +249,9 @@ class WazuhClient:
         # undo script named here. Without one they fail safe rather than re-blocking.
         self._ar_firewall_undo_command = self._normalize_ar_command(os.getenv("WAZUH_AR_FIREWALL_UNDO_COMMAND"))
         self._ar_hostdeny_undo_command = self._normalize_ar_command(os.getenv("WAZUH_AR_HOSTDENY_UNDO_COMMAND"))
+        # Wazuh 5.x: the findings data stream this server writes response requests to, for the
+        # Active Response monitors an administrator sets up. Unset, the action tools refuse on 5.x.
+        self._ar_request_stream: Optional[str] = getattr(config, "wazuh_ar_request_stream", None)
 
         # Protected-target denylist for block_ip: infrastructure whose blocking would be
         # self-inflicted DoS (default gateway, DNS, the Wazuh manager itself). An attacker
@@ -587,7 +591,8 @@ class WazuhClient:
             raise WazuhV5Unsupported(
                 "Wazuh 5.0 removed PUT /active-response. Active responses now run from Alerting monitors "
                 "on the Wazuh Indexer (Active response monitor type), configured in the Wazuh dashboard; "
-                "this server cannot dispatch them on Wazuh 5.x."
+                "this command has no Wazuh 5.x equivalent this server can request. The block, isolate, "
+                "kill, disable-user and quarantine tools can request one when WAZUH_AR_REQUEST_STREAM is set."
             )
         # Note: 'custom' parameter was removed in Wazuh 4.8.0
         # Ensure data dict doesn't contain deprecated 'custom' parameter
@@ -681,6 +686,67 @@ class WazuhClient:
                 "matching wazuh_check_* tool."
             )
         return result
+
+    # Wazuh 5.x response requests: the event.action each tool writes. The administrator creates a
+    # matching active response and Active Response monitor for each one they want to allow.
+    # block-ip and disable-account are 5.x's stock scripts; the others need custom scripts.
+    V5_AR_ACTIONS = {
+        "block-ip": "block-ip (Local): blocks source.ip on the agent",
+        "block-ip-all": "block-ip (All agents): blocks source.ip fleet-wide",
+        "disable-account": "disable-account (Local): disables user.name",
+        "isolate-host": "custom script (Local): isolates the agent",
+        "kill-process": "custom script (Local): kills process.pid",
+        "quarantine-file": "custom script (Local): quarantines file.path",
+    }
+
+    async def _request_active_response_v5(
+        self, action: str, agent_id: Optional[str], fields: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Ask for a Wazuh 5.x active response by writing a request finding.
+
+        5.0 has no API for this. Wazuh's documented route is an event that an Active Response
+        monitor matches: the monitor (one per action, set up by an administrator) runs the
+        response, and the Manager delivers it to the agent. Nothing runs unless that monitor
+        exists, and its mute switch, schedule and response configuration all still apply.
+        """
+        if not self._ar_request_stream:
+            raise WazuhV5Unsupported(
+                "Wazuh 5.0 removed PUT /active-response. Active responses now run from Alerting monitors "
+                "on the Wazuh Indexer (Active response monitor type), configured in the Wazuh dashboard. "
+                "This server can request them through such monitors once an administrator sets them up "
+                "and sets WAZUH_AR_REQUEST_STREAM; see the active response section of the configuration guide."
+            )
+        indexer = self._require_indexer_v5("active-response requests")
+        if agent_id is not None:
+            found = await self._request("GET", "/agents", params={"agents_list": agent_id, "select": "id"})
+            if not (found.get("data", {}).get("affected_items") or []):
+                raise ValueError(f"Agent {agent_id} not found; nothing was requested.")
+        now = datetime.now(timezone.utc).isoformat()
+        document: Dict[str, Any] = {
+            "@timestamp": now,
+            "event": {"kind": "alert", "action": action, "provider": "wazuh-mcp-server", "created": now},
+            "message": f"Active response '{action}' requested through the Wazuh MCP server",
+            "tags": [wcs.AR_REQUEST_TAG],
+            **fields,
+        }
+        if agent_id is not None:
+            document["wazuh"] = {"agent": {"id": agent_id}}
+        written = await indexer.create_document(self._ar_request_stream, document, uuid.uuid4().hex)
+        return {
+            "data": {
+                "execution_status": "requested",
+                "action": action,
+                "agent_id": agent_id or "all",
+                "request_id": written.get("_id"),
+                "request_stream": self._ar_request_stream,
+                "execution_note": (
+                    "Written as a request finding. The Active Response monitor for this action runs the "
+                    "response within its interval (at most a minute), and the agent runs it on its next "
+                    "check-in. If no monitor matches event.action, nothing runs. Confirm with the matching "
+                    "wazuh_check_* tool."
+                ),
+            }
+        }
 
     async def get_active_response_commands(self, **params) -> Dict[str, Any]:
         """Get available active response commands."""
@@ -2793,6 +2859,10 @@ class WazuhClient:
                 "all_agents=True to deliberately block fleet-wide."
             )
         ip_address = self._sanitize_ar_argument(ip_address, "ip_address")
+        if await self.is_v5():
+            if agent_id:
+                return await self._request_active_response_v5("block-ip", agent_id, {"source": {"ip": ip_address}})
+            return await self._request_active_response_v5("block-ip-all", None, {"source": {"ip": ip_address}})
         arguments = [f"-srcip {ip_address}"]
         data = {
             "command": "!firewall-drop",
@@ -2806,6 +2876,8 @@ class WazuhClient:
         """Isolate host from network via active response."""
         if not agent_id:
             raise ValueError("agent_id is required for host isolation")
+        if await self.is_v5():
+            return await self._request_active_response_v5("isolate-host", agent_id, {})
         data = {"command": "!host-isolation", "agent_list": [agent_id], "arguments": []}
         return await self.execute_active_response(data)
 
@@ -2817,6 +2889,8 @@ class WazuhClient:
             pid = int(process_id)
         except (ValueError, TypeError):
             raise ValueError(f"process_id must be numeric, got: {process_id}")
+        if await self.is_v5():
+            return await self._request_active_response_v5("kill-process", agent_id, {"process": {"pid": pid}})
         data = {"command": "!kill-process", "agent_list": [agent_id], "arguments": [str(pid)]}
         return await self.execute_active_response(data)
 
@@ -2828,6 +2902,12 @@ class WazuhClient:
         if username == "root":
             raise ValueError("The disable-account script refuses root on every Wazuh version; nothing was dispatched.")
         warning = await self._check_username_for_agent(agent_id, username)
+        if await self.is_v5():
+            # 5.x's disable-account reads user.name from the event it responds to
+            result = await self._request_active_response_v5("disable-account", agent_id, {"user": {"name": username}})
+            if warning:
+                result["_warning"] = warning
+            return result
         # The stock disable-account script reads the target user from
         # alert.data.dstuser and ignores extra_args; pass it there (and keep it in
         # arguments for custom scripts that expect a positional username).
@@ -2876,6 +2956,8 @@ class WazuhClient:
         if not agent_id:
             raise ValueError("agent_id is required for quarantine_file")
         file_path = self._sanitize_ar_argument(file_path, "file_path")
+        if await self.is_v5():
+            return await self._request_active_response_v5("quarantine-file", agent_id, {"file": {"path": file_path}})
         data = {"command": "!quarantine", "agent_list": [agent_id], "arguments": [file_path]}
         return await self.execute_active_response(data)
 
@@ -2935,6 +3017,8 @@ class WazuhClient:
         src_ip = self._validate_ip(src_ip, "src_ip")
         self._refuse_protected_target(src_ip)
         src_ip = self._sanitize_ar_argument(src_ip, "src_ip")
+        if await self.is_v5():
+            return await self._request_active_response_v5("block-ip", agent_id, {"source": {"ip": src_ip}})
         arguments = [f"-srcip {src_ip}"]
         data = {
             "command": "!firewall-drop",
@@ -2949,6 +3033,9 @@ class WazuhClient:
         src_ip = self._validate_ip(src_ip, "src_ip")
         self._refuse_protected_target(src_ip)
         src_ip = self._sanitize_ar_argument(src_ip, "src_ip")
+        if await self.is_v5():
+            # 5.x folded firewall-drop and host-deny into one block-ip script
+            return await self._request_active_response_v5("block-ip", agent_id, {"source": {"ip": src_ip}})
         data = {
             "command": "!host-deny",
             "agent_list": [agent_id],
@@ -2970,23 +3057,46 @@ class WazuhClient:
     # Verification Tools
     # =========================================================================
 
-    async def _refuse_ar_history_on_v5(self) -> None:
-        """The wazuh_check_* tools read 4.x active-response alerts, which 5.x findings don't contain.
-
-        Answering "not blocked" from an empty search would be a false all-clear, so refuse.
-        """
+    async def _ar_history_is_v5(self) -> bool:
+        """Whether active-response history is in wazuh-active-responses (5.x) rather than in alerts (4.x)."""
         try:
-            v5 = await self.api_major_version(strict=True) >= 5
+            return await self.api_major_version(strict=True) >= 5
         except WazuhVersionUnknown:
             if not self._indexer_client:
                 raise
-            v5 = await self._indexer_client._is_v5()  # the indices tell while the Manager can't
-        if v5:
-            raise WazuhV5Unsupported(
-                "On Wazuh 5.x active-response executions are recorded in the wazuh-active-responses data "
-                "stream, not in alerts; this check does not read it yet. Verify in the Wazuh dashboard "
-                "(Active responses) or on the host."
-            )
+            return await self._indexer_client._is_v5()  # the indices tell while the Manager can't
+
+    V5_AR_NOTE = (
+        "From the wazuh-active-responses data stream: a response there was queued for the agent, which "
+        "runs it on its next check-in. Wazuh records no result; the agent's active-responses.log has it. "
+        "A stateful response is reverted when its timeout passes (active=false)."
+    )
+
+    async def _v5_responses(
+        self, since: str, agent_id: Optional[str], match, **query
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Responses since a time that pass match(record), and all responses read (for the count)."""
+        indexer = self._require_indexer_v5("active-response history")
+        records = await indexer.get_active_responses(agent_id=agent_id, since=since, **query)
+        return [r for r in records if match(r)], records
+
+    async def _v5_pending_requests(
+        self, since: str, agent_id: Optional[str], action_filters: Dict[str, Any], answered: List[Dict[str, Any]]
+    ) -> int:
+        """This server's requests that no response refers to yet (monitor not run, or no monitor)."""
+        if not self._ar_request_stream:
+            return 0
+        filters = dict(action_filters)
+        if agent_id:
+            filters[wcs.AGENT_ID] = agent_id
+        ids = await self._indexer_client.find_ar_requests(self._ar_request_stream, since, filters)
+        done = {r.get("event_id") for r in answered}
+        return len([i for i in ids if i not in done])
+
+    @staticmethod
+    def _summarize(records: List[Dict[str, Any]], keep: int = 10) -> List[Dict[str, Any]]:
+        fields = ("timestamp", "name", "executable", "type", "target_agent", "active", "expires_at", "event_id")
+        return [{k: r.get(k) for k in fields} for r in records[:keep]]
 
     async def check_blocked_ip(self, ip_address: str, agent_id: str = None, window: str = "now-24h") -> Dict[str, Any]:
         """Check whether an IP was recently blocked, via active-response alerts on the Indexer.
@@ -2998,11 +3108,40 @@ class WazuhClient:
         nothing and reported a blocked IP as not blocked. Bounded to a recent window so a block
         that already expired long ago isn't reported as still active.
         """
-        await self._refuse_ar_history_on_v5()
+        v5 = await self._ar_history_is_v5()
         if not self._indexer_client:
             raise IndexerNotConfiguredError()
         # Same canonical form the block tools send (::ffff:1.2.3.4 is blocked as 1.2.3.4)
         ip_address = self._validate_ip(ip_address)
+        if v5:
+            matches, _ = await self._v5_responses(
+                window,
+                agent_id,
+                lambda r: r.get("source_ip") == ip_address,
+                name_contains="block-ip",
+            )
+            pending = await self._v5_pending_requests(
+                window, agent_id, {"event.action": "block-ip", "source.ip": ip_address}, matches
+            ) + (
+                await self._v5_pending_requests(
+                    window, None, {"event.action": "block-ip-all", "source.ip": ip_address}, matches
+                )
+                if agent_id
+                else 0
+            )
+            return {
+                "data": {
+                    "ip_address": ip_address,
+                    "agent_id": agent_id,
+                    "scope": "agent" if agent_id else "fleet",
+                    "window": window,
+                    "blocked": any(r.get("active") is not False for r in matches),
+                    "matching_responses": len(matches),
+                    "pending_requests": pending,
+                    "responses": self._summarize(matches),
+                    "note": self.V5_AR_NOTE,
+                }
+            }
         result = await self._indexer_client.get_alerts(
             limit=50,
             srcip=ip_address,
@@ -3024,13 +3163,30 @@ class WazuhClient:
 
     async def check_agent_isolation(self, agent_id: str) -> Dict[str, Any]:
         """Check agent isolation status by examining agent connectivity and alert history."""
-        await self._refuse_ar_history_on_v5()
+        v5 = await self._ar_history_is_v5()
         result = await self._request("GET", "/agents", params={"agents_list": agent_id, "select": "id,name,status"})
         agents = result.get("data", {}).get("affected_items", [])
         if not agents:
             raise ValueError(f"Agent {agent_id} not found")
         agent = agents[0]
         status = agent.get("status")
+        if v5:
+            # 5.x ships no isolation script: count responses whose script or name says isolat*
+            matches, _ = await self._v5_responses("now-24h", agent_id, lambda r: True, name_contains="isolat")
+            pending = await self._v5_pending_requests("now-24h", agent_id, {"event.action": "isolate-host"}, matches)
+            return {
+                "data": {
+                    "agent_id": agent_id,
+                    "status": status,
+                    "name": agent.get("name"),
+                    "isolation_confirmed": any(r.get("active") is not False for r in matches),
+                    "matching_responses": len(matches),
+                    "pending_requests": pending,
+                    "responses": self._summarize(matches),
+                    "note": "Counts responses in the last 24 hours whose script or response name contains "
+                    "'isolat'. " + self.V5_AR_NOTE,
+                }
+            }
         # Look for a recent host-isolation active-response alert for THIS agent, regardless of
         # connection status. Wazuh host-isolation deliberately preserves the agent↔manager link,
         # so a correctly isolated host stays "active" — keying isolation off "disconnected" (as
@@ -3091,7 +3247,29 @@ class WazuhClient:
 
     async def check_user_status(self, agent_id: str, username: str) -> Dict[str, Any]:
         """Check user account status by searching active response alerts via Elasticsearch."""
-        await self._refuse_ar_history_on_v5()
+        if await self._ar_history_is_v5():
+            matches, _ = await self._v5_responses(
+                "now-24h",
+                agent_id,
+                lambda r: r.get("user_name") == username,
+                name_contains="disable-account",
+            )
+            pending = await self._v5_pending_requests(
+                "now-24h", agent_id, {"event.action": "disable-account", "user.name": username}, matches
+            )
+            return {
+                "data": {
+                    "agent_id": agent_id,
+                    "username": username,
+                    "likely_disabled": any(r.get("active") is not False for r in matches),
+                    "disable_action_found": bool(matches),
+                    # 5.x re-enables by running the script again when a stateful response expires
+                    "enable_action_found": any(r.get("active") is False for r in matches),
+                    "pending_requests": pending,
+                    "responses": self._summarize(matches),
+                    "note": self.V5_AR_NOTE,
+                }
+            }
         disable_evidence = False
         enable_evidence = False
         if self._indexer_client:

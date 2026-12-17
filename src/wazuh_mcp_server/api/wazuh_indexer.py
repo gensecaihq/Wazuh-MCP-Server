@@ -128,8 +128,10 @@ class WazuhIndexerClient:
         return major
 
     def _qualified(self, index: str) -> str:
-        """Qualify an index pattern with the CCS remote-cluster prefix when configured."""
-        return f"{self.ccs_prefix}:{index}" if self.ccs_prefix else index
+        """Qualify an index pattern (or a comma-separated list) with the CCS remote-cluster prefix."""
+        if not self.ccs_prefix:
+            return index
+        return ",".join(f"{self.ccs_prefix}:{part}" for part in index.split(","))
 
     @staticmethod
     def _normalize_host(host: str) -> str:
@@ -347,6 +349,8 @@ class WazuhIndexerClient:
         query: Dict[str, Any] = (
             {"bool": {"must": [{"range": {ts_field: range_filter}}]}} if range_filter else {"match_all": {}}
         )
+        if v5:
+            query = self._without_ar_requests(query)
         body = {
             "size": 0,
             "track_total_hits": True,
@@ -520,7 +524,10 @@ class WazuhIndexerClient:
         # Use _search helper for consistent retry logic (sorted by timestamp desc)
         if v5:
             result = await self._search(
-                wcs.FINDINGS_INDEX, query, size=limit, sort=[{wcs.TIMESTAMP: {"order": "desc"}}]
+                wcs.FINDINGS_INDEX,
+                self._without_ar_requests(query),
+                size=limit,
+                sort=[{wcs.TIMESTAMP: {"order": "desc"}}],
             )
         else:
             result = await self._search(ALERTS_INDEX, query, size=limit, sort=[{"timestamp": {"order": "desc"}}])
@@ -871,6 +878,138 @@ class WazuhIndexerClient:
         if self._circuit_breaker is not None:
             return await self._circuit_breaker._call(self._execute_body, index, body)
         return await self._execute_body(index, body)
+
+    @staticmethod
+    def _without_ar_requests(query: Dict[str, Any]) -> Dict[str, Any]:
+        """Leave out the response requests this server writes to a findings stream: they aren't alerts."""
+        return {"bool": {"must": [query], "must_not": [{"term": {"tags": wcs.AR_REQUEST_TAG}}]}}
+
+    async def get_active_responses(
+        self,
+        executables: Optional[List[str]] = None,
+        name_contains: Optional[str] = None,
+        agent_id: Optional[str] = None,
+        since: str = "now-24h",
+        limit: int = 200,
+    ) -> List[Dict[str, Any]]:
+        """Responses queued in wazuh-active-responses (5.x), newest first, with their events' fields.
+
+        executables are exact script names; name_contains matches the script or response name
+        (case-insensitive). agent_id keeps the responses that target that agent, including
+        location "all". Each response's event is read back for its source.ip, user.name, etc.
+        """
+        clauses: List[Dict[str, Any]] = [{"range": {wcs.TIMESTAMP: {"gte": since}}}]
+        if executables:
+            clauses.append({"terms": {"wazuh.active_response.executable": executables}})
+        if name_contains:
+            pattern = f"*{name_contains.lower()}*"
+            clauses.append(
+                {
+                    "bool": {
+                        "should": [
+                            {"wildcard": {field: {"value": pattern, "case_insensitive": True}}}
+                            for field in ("wazuh.active_response.executable", "wazuh.active_response.name")
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                }
+            )
+        if agent_id:
+            clauses.append(
+                {
+                    "bool": {
+                        "should": [
+                            {"term": {"wazuh.active_response.agent_id": agent_id}},
+                            {
+                                "bool": {
+                                    "filter": [
+                                        {"term": {"wazuh.active_response.location": "local"}},
+                                        {"term": {wcs.AGENT_ID: agent_id}},
+                                    ]
+                                }
+                            },
+                            {"term": {"wazuh.active_response.location": "all"}},
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                }
+            )
+        result = await self._search(
+            wcs.ACTIVE_RESPONSES_INDEX,
+            {"bool": {"filter": clauses}},
+            size=limit,
+            sort=[{wcs.TIMESTAMP: {"order": "desc"}}],
+        )
+        sources = [hit.get("_source") or {} for hit in result.get("hits", {}).get("hits", [])]
+        events = await self._events_by_id(sources)
+        return [wcs.active_response_record(src, events.get(wcs._get(src, "event.doc_id"))) for src in sources]
+
+    async def _events_by_id(self, responses: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        """The events the responses refer to, by document id. Index names the Manager would refuse are skipped."""
+        indices = set()
+        ids = set()
+        for src in responses:
+            index, doc_id = wcs._get(src, "event.index"), wcs._get(src, "event.doc_id")
+            if isinstance(index, str) and wcs.AR_EVENT_INDEX.match(index) and isinstance(doc_id, str) and doc_id:
+                indices.add(index)
+                ids.add(doc_id)
+        if not ids:
+            return {}
+        body = {
+            "size": len(ids),
+            "query": {"ids": {"values": sorted(ids)}},
+            "_source": ["source.ip", "user.name", "process.pid", "file.path", "tags", "event.action"],
+        }
+        try:
+            result = await self._aggregate(",".join(sorted(indices)), body)
+        except ValueError as e:
+            # The responses are still worth reporting without their events' fields
+            logger.warning(f"Could not read the events of active responses: {e}")
+            return {}
+        return {hit.get("_id"): hit.get("_source") or {} for hit in result.get("hits", {}).get("hits", [])}
+
+    async def find_ar_requests(self, stream: str, since: str, filters: Dict[str, Any], limit: int = 50) -> List[str]:
+        """Ids of this server's response requests in stream since a time, matching exact field values."""
+        clauses: List[Dict[str, Any]] = [
+            {"term": {"tags": wcs.AR_REQUEST_TAG}},
+            {"range": {wcs.TIMESTAMP: {"gte": since}}},
+        ]
+        clauses += [{"term": {field: value}} for field, value in filters.items()]
+        try:
+            result = await self._search(stream, {"bool": {"filter": clauses}}, size=limit)
+        except ValueError as e:
+            logger.warning(f"Could not read active-response requests from {stream}: {e}")
+            return []
+        return [hit.get("_id") for hit in result.get("hits", {}).get("hits", []) if hit.get("_id")]
+
+    async def create_document(self, stream: str, document: Dict[str, Any], doc_id: str) -> Dict[str, Any]:
+        """Write one document to a data stream on this Indexer, at most once.
+
+        One attempt with a caller-chosen id: a retry of a write that already landed would queue a
+        second response. A 409 means it is there already, which counts as written.
+        """
+        if self.ccs_prefix:
+            raise ValueError(
+                "Active-response requests can't be written through cross-cluster search: point this "
+                "cluster's indexer_host at the Indexer its Manager reads."
+            )
+        await self._ensure_initialized()
+        url = f"{self.base_url}/{stream}/_create/{doc_id}"
+        response = await self.client.put(url, json=document, headers={"Content-Type": "application/json"})
+        if response.status_code == 409:
+            return {"_id": doc_id, "_index": stream, "result": "exists"}
+        if response.status_code in (401, 403):
+            raise ValueError(
+                f"The Indexer account may not write to {stream} (HTTP {response.status_code}). Grant it the "
+                f"'index' action group on {stream}; see the active response section of the configuration guide."
+            )
+        if response.status_code >= 400:
+            try:
+                reason = (response.json().get("error") or {}).get("reason")
+            except (json.JSONDecodeError, ValueError, AttributeError):
+                reason = None
+            raise ValueError(f"The Indexer refused the active-response request (HTTP {response.status_code}): {reason}")
+        return response.json()
 
     async def get_inventory(
         self, kind: str, agent_id: str, limit: int = 100, filters: Optional[Dict[str, Any]] = None
