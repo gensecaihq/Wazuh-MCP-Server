@@ -86,9 +86,7 @@ class TestWazuhIndexerV5:
         indexer = WazuhIndexerClient(host="indexer.local", api_major_version=5)
         indexer._search = AsyncMock(
             return_value={
-                "hits": {
-                    "hits": [{"_source": {"@timestamp": "2026-12-16T01:02:03Z", "file": {"path": "/etc/passwd"}}}]
-                }
+                "hits": {"hits": [{"_source": {"@timestamp": "2026-12-16T01:02:03Z", "file": {"path": "/etc/passwd"}}}]}
             }
         )
 
@@ -111,7 +109,12 @@ class TestWazuhIndexerV5:
                     "hits": [
                         {
                             "_source": {
-                                "process": {"pid": 4321, "name": "sshd", "state": "S", "command_line": "/usr/sbin/sshd"},
+                                "process": {
+                                    "pid": 4321,
+                                    "name": "sshd",
+                                    "state": "S",
+                                    "command_line": "/usr/sbin/sshd",
+                                },
                                 "check": {"id": 100, "name": "Ensure SSH", "result": "passed"},
                                 "policy": {"id": "cis_ubuntu", "name": "CIS Ubuntu"},
                             }
@@ -214,9 +217,7 @@ class TestWazuhClientV5Routing:
         client._indexer_client.get_sca_state = AsyncMock(return_value=expected)
 
         assert await client._route_v5_request("GET", "/rules", params={"limit": 20, "offset": 40}) == expected
-        client._indexer_client.get_security_analytics_rules.assert_awaited_with(
-            limit=20, offset=40, query_text=None
-        )
+        client._indexer_client.get_security_analytics_rules.assert_awaited_with(limit=20, offset=40, query_text=None)
         assert (
             await client._route_v5_request("GET", "/syscollector/001/processes", params={"q": "pid=123", "limit": 1})
             == expected

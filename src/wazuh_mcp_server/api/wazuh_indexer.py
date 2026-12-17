@@ -529,9 +529,7 @@ class WazuhIndexerClient:
                     ]
                 }
             }
-            result = await self._search(
-                EVENTS_INDEX_V5, query, size=1, sort=[{"@timestamp": {"order": "desc"}}]
-            )
+            result = await self._search(EVENTS_INDEX_V5, query, size=1, sort=[{"@timestamp": {"order": "desc"}}])
         else:
             query = {
                 "bool": {
@@ -551,9 +549,7 @@ class WazuhIndexerClient:
             source = {**source, "timestamp": source["@timestamp"]}
         return source
 
-    async def get_fim_state(
-        self, agent_id: str, limit: int = 100, path: Optional[str] = None
-    ) -> Dict[str, Any]:
+    async def get_fim_state(self, agent_id: str, limit: int = 100, path: Optional[str] = None) -> Dict[str, Any]:
         """Query Wazuh 5.x FIM state index (wazuh-states-fim-*) for an agent."""
         filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
         if path:
@@ -570,9 +566,7 @@ class WazuhIndexerClient:
             }
         }
 
-    async def get_sca_state(
-        self, agent_id: str, policy_id: Optional[str] = None, limit: int = 100
-    ) -> Dict[str, Any]:
+    async def get_sca_state(self, agent_id: str, policy_id: Optional[str] = None, limit: int = 100) -> Dict[str, Any]:
         """Query Wazuh 5.x SCA state index (wazuh-states-sca-*) for an agent.
 
         When policy_id is given (matching /sca/{agent_id}/checks/{policy_id}), returns
@@ -684,9 +678,7 @@ class WazuhIndexerClient:
             }
         }
 
-    async def get_processes_state(
-        self, agent_id: str, limit: int = 100, pid: Optional[int] = None
-    ) -> Dict[str, Any]:
+    async def get_processes_state(self, agent_id: str, limit: int = 100, pid: Optional[int] = None) -> Dict[str, Any]:
         """Query Wazuh 5.x running processes state index (wazuh-states-inventory-processes-*) for an agent."""
         filters: List[Dict[str, Any]] = [{"term": {"wazuh.agent.id": agent_id}}]
         if pid is not None:

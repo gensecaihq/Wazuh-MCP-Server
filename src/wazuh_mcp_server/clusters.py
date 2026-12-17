@@ -158,9 +158,7 @@ def _cluster_config(entry: Dict[str, Any]) -> WazuhConfig:
         wazuh_pass=resolved["wazuh_pass"],
         wazuh_port=field("wazuh_port", lambda: validate_port(str(resolved.get("wazuh_port", 55000)), "wazuh_port")),
         verify_ssl=(ca_bundle or True) if verify_manager else False,
-        wazuh_api_version=field(
-            "api_version", lambda: normalize_api_version(str(resolved.get("api_version", "auto")))
-        ),
+        wazuh_api_version=field("api_version", lambda: normalize_api_version(str(resolved.get("api_version", "auto")))),
         # Left as given: an http:// prefix is how a plain-HTTP indexer is selected
         wazuh_indexer_host=resolved.get("indexer_host"),
         wazuh_indexer_port=field(

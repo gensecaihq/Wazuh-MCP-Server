@@ -250,6 +250,7 @@ class WazuhClient:
         raw_ver = getattr(config, "wazuh_api_version", "auto")
         self._api_major_version: int = 5 if str(raw_ver).startswith("5") else 4
         self._api_version_detected: bool = raw_ver != "auto"
+        self._api_version_retry_after: float = 0.0
 
         # Initialize Wazuh Indexer client if configured (required for Wazuh 4.8.0+)
         self._indexer_client: Optional[WazuhIndexerClient] = None
@@ -284,11 +285,15 @@ class WazuhClient:
         return self._api_major_version >= 5
 
     async def _ensure_version_detected(self) -> None:
-        """Resolve WAZUH_API_VERSION=auto once before any version-dependent Manager or Indexer call."""
-        if self._api_version_detected:
+        """Resolve WAZUH_API_VERSION=auto once before any version-dependent Manager or Indexer call.
+
+        On transient failure, leaves detection unresolved with a 30s backoff so a later call
+        can detect v5 once the Manager recovers. Explicit '4'/'5' modes never probe.
+        """
+        if self._api_version_detected or time.monotonic() < self._api_version_retry_after:
             return
         async with self._init_lock:
-            if self._api_version_detected:
+            if self._api_version_detected or time.monotonic() < self._api_version_retry_after:
                 return
             try:
                 if not self.client:
@@ -299,8 +304,8 @@ class WazuhClient:
                     await self._detect_api_version()
             except Exception as e:
                 logger.debug(f"Auto version resolution skipped (defaulting to v4): {e}")
-            finally:
-                self._api_version_detected = True
+            if not self._api_version_detected:
+                self._api_version_retry_after = time.monotonic() + 30.0
 
     async def _detect_api_version(self) -> None:
         """Probe GET / to auto-detect Wazuh 4.x vs 5.x when WAZUH_API_VERSION=auto."""
@@ -772,9 +777,7 @@ class WazuhClient:
                 "(decoders are now YAML assets managed by the Wazuh Engine)."
             )
         if endpoint == "/lists":
-            raise ValueError(
-                "The /lists (CDB lists) Manager API endpoint was removed in Wazuh 5.x."
-            )
+            raise ValueError("The /lists (CDB lists) Manager API endpoint was removed in Wazuh 5.x.")
 
         # /rules -> OpenSearch Security Analytics Sigma rules
         if endpoint == "/rules":
@@ -812,8 +815,7 @@ class WazuhClient:
             agent_id = m.group(1)
             if not self._indexer_client:
                 raise IndexerNotConfiguredError(
-                    "Wazuh 5.x moved FIM state to wazuh-states-fim-*. "
-                    "Set WAZUH_INDEXER_HOST to query FIM state."
+                    "Wazuh 5.x moved FIM state to wazuh-states-fim-*. " "Set WAZUH_INDEXER_HOST to query FIM state."
                 )
             q_val = str(params.get("q", ""))
             path = q_val[5:] if q_val.startswith("file=") else None
@@ -828,7 +830,10 @@ class WazuhClient:
                     "Wazuh 5.x moved SCA state to wazuh-states-sca-*. "
                     "Set WAZUH_INDEXER_HOST to query SCA compliance state."
                 )
-            return await self._indexer_client.get_sca_state(agent_id, policy_id=policy_id, limit=limit)
+            # Policy check summaries compute totals/scores from affected_items; fetch up to
+            # 1000 checks by default when no explicit limit is passed so policies aren't truncated.
+            sca_limit = int(params.get("limit", 1000 if policy_id else 100))
+            return await self._indexer_client.get_sca_state(agent_id, policy_id=policy_id, limit=sca_limit)
 
         return None
 
