@@ -20,6 +20,10 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 - **[@firstof9](https://github.com/firstof9)** — Wazuh 5.x support: the `WAZUH_API_VERSION` setting, auto-detection of the Wazuh version from the Manager, and the first routing of 5.x queries to the WCS indices on the Indexer (#163, carried into #164).
 - **[@MilkyWay88](https://github.com/MilkyWay88)** and **[@taylorwalton](https://github.com/taylorwalton)** — early pull requests on configuration, logging and packaging.
 
+## Ideas and feature requests
+
+- **[@matveevandrey](https://github.com/matveevandrey)** — proposed and specified `get_agent_packages`, for checking the installed version of a package on an agent against an advisory when there is no vulnerability finding (#161).
+
 ## Bug reports and discussions
 
 [@cbassonbgroup](https://github.com/cbassonbgroup), [@cybersentinel-06](https://github.com/cybersentinel-06), [@daod-arshad](https://github.com/daod-arshad), [@mamema](https://github.com/mamema), [@marcolinux46](https://github.com/marcolinux46), [@matveevandrey](https://github.com/matveevandrey), [@punkpeye](https://github.com/punkpeye), [@tonyliu9189](https://github.com/tonyliu9189), [@Uberkarhu](https://github.com/Uberkarhu), [@bl4ck5w4n07](https://github.com/bl4ck5w4n07), [@gnix45](https://github.com/gnix45), [@hackdefendr](https://github.com/hackdefendr), [@melmasry1987](https://github.com/melmasry1987), [@Vasanth120v](https://github.com/Vasanth120v), [@wqfh](https://github.com/wqfh)
