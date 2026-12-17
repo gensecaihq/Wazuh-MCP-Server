@@ -10,7 +10,7 @@ Tools are never executed and no Wazuh is needed; the catalogue is built in-proce
 handle_tools_list, so WAZUH_TOOLSETS / WAZUH_DISABLED_TOOLS apply and a trimmed catalogue
 can be compared against the full one.
 
-    python evals/tool_selection.py --base-url http://localhost:8000/v1 --model Qwen/Qwen3.6-35B-A3B-FP8
+    python evals/tool_selection.py --base-url http://127.0.0.1:8000/v1 --model soc-model
     WAZUH_TOOLSETS=alerts,agents,response python evals/tool_selection.py --base-url ... --model ...
 """
 

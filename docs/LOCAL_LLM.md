@@ -49,8 +49,12 @@ Notes:
 - Don't add `--trust-remote-code`; none of these need it, and it runs Python from the model repo.
 - `--language-model-only` (the default `VLLM_EXTRA_ARGS`) skips the Qwen vision encoder, leaving more memory for KV cache and removing the multimodal input path. Clear it for text-only models such as gpt-oss.
 - vLLM supports only `tool_choice="auto"` for gpt-oss.
-- With `tool_choice="auto"`, v0.30.0 doesn't constrain tool arguments to the schema. vLLM main has `--tool-strict-level parameter` (not yet released); once available, add it to `VLLM_EXTRA_ARGS` — every tool here has a closed schema (`additionalProperties: false`), so it applies cleanly.
+- With `tool_choice="auto"`, v0.30.0 (the pinned default) doesn't constrain tool arguments to the schema. vLLM v0.31.0 and later have `--tool-strict-level parameter`; with `VLLM_VERSION` set to one of them, add it to `VLLM_EXTRA_ARGS` — every tool here has a closed schema (`additionalProperties: false`), so it applies cleanly.
 - vLLM's own MCP integration (`--tool-server`, Responses API `type: "mcp"`) expects MCP servers on the legacy SSE transport, registered at startup. This server does not offer that transport (`/sse` returns `410`), so put an MCP client such as Open WebUI in front instead.
+
+- The first start downloads and compiles the model; the healthcheck allows 30 minutes. If `up -d` still reports that `vllm` failed to start, vLLM is usually still loading: wait for `docker compose logs vllm` to show the server is up and run `up -d` again.
+- `OFFLINE_MODE=true` stops Open WebUI from downloading anything, including its embedding model. Document uploads and RAG then fail on a fresh install; start once with `OFFLINE_MODE=false` to cache the model, or leave RAG unused.
+- `compose.yml` reads all of `.env` into the MCP server container too, so `VLLM_API_KEY`, `WEBUI_SECRET_KEY` and `HF_TOKEN` are visible there. The server doesn't use them; keep them in a separate env file if that matters to you.
 
 ### Connect Open WebUI
 
@@ -65,8 +69,8 @@ Open WebUI listens on `http://127.0.0.1:8080` (`WEBUI_BIND` / `WEBUI_PORT` chang
    {"access_token": "eyJhbGciOiJI...", "token_type": "bearer", "expires_in": 86400}
    ```
    Use a read-only key (leave `MCP_API_KEY_SCOPES` unset) unless the team should be able to run active response from chat. Rotating or revoking the key invalidates the token. With a write-capable key, note that `compose.yml` sets `ENVIRONMENT=production`, which turns the confirmation gate on: a write tool is refused until the model calls it again with `confirm: true`, which it should do only after the analyst approves the target in chat.
-2. In Open WebUI go to **Admin settings → Integrations → External Tool Servers → Add Connection**. Type **MCP (Streamable HTTP)**, URL `http://wazuh-main-server:3000/mcp`, authentication **Bearer**, key = the token.
-3. MCP connections are admin-managed; use the connection's access control to make it available to users or groups.
+2. In Open WebUI open **Settings → Integrations** (admin section). In **Tools**, next to **Connectors**, click **+** and choose **MCP**. Type is **MCP (Streamable HTTP)**; URL `http://wazuh-main-server:3000/mcp`, auth **Bearer**, key = the token. Older Open WebUI releases put this under **External Tool Servers → Add Connection**.
+3. MCP connections are admin-managed; use the connection's **Access** setting to make it available to users or groups.
 
 Open WebUI's **OAuth 2.1** option registers itself through dynamic client registration. On this server that requires `AUTH_MODE=oauth`, `OAUTH_ENABLE_DCR=true`, and an `OAUTH_ISSUER_URL` that both the analyst's browser and the Open WebUI container can reach; the pre-registered `claude-desktop` client accepts only Claude's redirect URIs. Bearer is the simpler choice for this stack. See [Claude Integration](CLAUDE_INTEGRATION.md) for the OAuth sign-in flow.
 
@@ -88,7 +92,7 @@ Every request carries every tool definition (~6.6k tokens for the 55 tools of 5.
 | Catalogue | Tokens | Scenarios passed | Median response |
 |---|---|---|---|
 | All 55 tools | ~6.6k | 25/25 | 15.8 s |
-| `alerts,agents,vulnerabilities,analysis,response` (38 tools) | ~4.9k | 21/21 (same 21 as the full run) | 10.9 s |
+| `alerts,agents,vulnerabilities,analysis,response` (38 tools on 5.1.1, 39 now) | ~4.9k | 21/21 (same 21 as the full run) | 10.9 s |
 
 On these scenarios the smaller catalogue didn't change accuracy — it made every answer faster. Accuracy effects show up with weaker models and harder, multi-step requests, so measure your own. Expose only what the deployment needs:
 
@@ -106,9 +110,22 @@ Toolsets: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `comp
 ```bash
 pip install -e .
 python evals/tool_selection.py --base-url http://localhost:11434/v1 --model qwen3.5:9b
-python evals/tool_selection.py --base-url http://vllm-host:8000/v1 --api-key "$VLLM_API_KEY" --model soc-model
+python evals/tool_selection.py --base-url http://127.0.0.1:8000/v1 --api-key "$VLLM_API_KEY" --model soc-model   # see below
 WAZUH_TOOLSETS=alerts,agents,response python evals/tool_selection.py ...   # compare a trimmed catalogue
 ```
+
+The bundled stack does not publish vLLM's port. To run the eval against it from the host, publish it on loopback while you test:
+
+```bash
+cat > compose.eval.yml <<'YAML'
+services:
+  vllm:
+    ports: ["127.0.0.1:8000:8000"]
+YAML
+docker compose -f compose.yml -f compose.local-llm.yml -f compose.eval.yml up -d vllm
+```
+
+Run the eval from a Python environment with the package installed (`pip install -e .`), not inside the vLLM container, and use the served model name (`soc-model`).
 
 Run it before rolling out a new model or a new `WAZUH_TOOLSETS` choice. `--repeat 3 --temperature 0.7` shows how stable the choices are. The bundled scenarios are single-turn and direct — a floor check that a capable 9B model already passes; add scenarios from your own analysts' questions to `evals/scenarios.json` to separate models.
 

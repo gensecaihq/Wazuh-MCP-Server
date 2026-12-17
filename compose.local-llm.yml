@@ -7,7 +7,7 @@
 # (Qwen3.6-35B-A3B FP8) needs ~42 GB VRAM; for a 24 GB card set
 #   VLLM_MODEL=openai/gpt-oss-20b VLLM_TOOL_PARSER=openai VLLM_REASONING_PARSER=openai_gptoss VLLM_EXTRA_ARGS=
 # in .env. Open WebUI is then at http://127.0.0.1:8080; add the MCP server there
-# (Admin Settings → tool server, type MCP / Streamable HTTP, URL http://wazuh-main-server:3000/mcp).
+# (Settings → Integrations → Tools → Connectors → + → MCP, URL http://wazuh-main-server:3000/mcp).
 
 services:
   vllm:
@@ -51,7 +51,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 5
-      start_period: 900s  # first start downloads and compiles the model
+      start_period: 1800s  # first start downloads (~36 GB) and compiles the model
     deploy:
       resources:
         reservations:
