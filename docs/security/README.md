@@ -343,7 +343,11 @@ The Indexer account needs search access to `wazuh-alerts-*` and
 `wazuh-states-vulnerabilities-*` on 4.x, and to `wazuh-findings-v5*`, `wazuh-events-v5*`,
 `wazuh-states-*` and `wazuh-threatintel-rules` on 5.x (prefixed with the remote cluster name
 when `ccs_prefix` is used), and `cluster:monitor/health` for the `/ready` probe
-(`GET /_cluster/health`). It does not need write access.
+(`GET /_cluster/health`). On 5.x the `wazuh_check_*` tools also read `wazuh-active-responses*`.
+It needs write access only if you enable 5.x active-response requests: the `index` action group
+on the one stream named in `WAZUH_AR_REQUEST_STREAM`, nothing else. That account can then queue
+any response a monitor on the stream runs, so give it to the server only together with `wazuh:write`
+scoping and the confirmation gate.
 
 ## Container and deployment hardening
 

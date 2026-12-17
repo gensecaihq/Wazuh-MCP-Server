@@ -23,7 +23,12 @@ from wazuh_mcp_server.api.wazuh_client import WazuhClient, WazuhV5Unsupported  #
 from wazuh_mcp_server.api.wazuh_indexer import IndexerNotConfiguredError  # noqa: E402
 from wazuh_mcp_server.auth import AuthToken  # noqa: E402
 from wazuh_mcp_server.clusters import ClusterRegistry, _cluster_config  # noqa: E402
-from wazuh_mcp_server.config import ConfigurationError, WazuhConfig, normalize_api_version  # noqa: E402
+from wazuh_mcp_server.config import (  # noqa: E402
+    ConfigurationError,
+    WazuhConfig,
+    normalize_api_version,
+    normalize_ar_request_stream,
+)
 
 EMPTY_HITS = {"hits": {"total": {"value": 0}, "hits": []}}
 
@@ -38,11 +43,15 @@ class Backend:
     manager maps a path to (status, data); indexer maps an index name to a search response.
     """
 
-    def __init__(self, api_version="v5.0.0", manager=None, indexer=None, with_indexer=True, configured="auto"):
+    def __init__(
+        self, api_version="v5.0.0", manager=None, indexer=None, with_indexer=True, configured="auto", ar_stream=None
+    ):
         self.manager = {"/": (200, {"api_version": api_version}), **(manager or {})}
         self.indexer = indexer or {}
         self.requests = []  # (method, path, params)
         self.searches = []  # (index, body)
+        self.writes = []  # (index, id, document)
+        self.write_status = 201
         self.client = WazuhClient(
             WazuhConfig(
                 wazuh_host="localhost",
@@ -51,6 +60,7 @@ class Backend:
                 wazuh_indexer_host="localhost" if with_indexer else None,
                 verify_ssl=False,
                 wazuh_api_version=configured,
+                wazuh_ar_request_stream=ar_stream,
             )
         )
         transport = httpx.MockTransport(self._handle)
@@ -66,6 +76,10 @@ class Backend:
             index = path[1 : -len("/_search")]
             self.searches.append((index, json.loads(request.content)))
             return httpx.Response(200, json=self.indexer.get(index, EMPTY_HITS))
+        if "/_create/" in path:
+            index, doc_id = path[1:].split("/_create/")
+            self.writes.append((index, doc_id, json.loads(request.content)))
+            return httpx.Response(self.write_status, json={"_id": doc_id, "_index": f".ds-{index}-000001"})
         self.requests.append((request.method, path, dict(request.url.params)))
         status, data = self.manager.get(path, (404, {}))
         return httpx.Response(status, json={"data": data})
@@ -259,7 +273,8 @@ class TestAlertQueries:
         )
         index, body = backend.searches[0]
         assert index == wcs.FINDINGS_INDEX
-        must = body["query"]["bool"]["must"]
+        assert body["query"]["bool"]["must_not"] == [{"term": {"tags": wcs.AR_REQUEST_TAG}}]
+        must = body["query"]["bool"]["must"][0]["bool"]["must"]
         assert {"term": {"wazuh.rule.id": "r1"}} in must
         assert {"term": {"wazuh.agent.id": "003"}} in must
         assert {"terms": {"wazuh.rule.level": ["high", "critical"]}} in must
@@ -500,7 +515,39 @@ class TestManagerEndpoints:
             await getattr(Backend().client, method)()
 
 
+STREAM = "wazuh-findings-v5-mcp-requests"
+AGENT_003 = {"/agents": (200, {"affected_items": [{"id": "003", "name": "web-01", "status": "active"}]})}
+NO_AGENT = {"/agents": (200, {"affected_items": []})}
+
+
+def ar_doc(executable, event_id, location="local", agent="003", kind="stateless", timeout=None, ts=None, name=None):
+    response = {"name": name or f"mcp-{executable}", "executable": executable, "location": location, "type": kind}
+    if location == "defined-agent":
+        response["agent_id"] = agent
+    if timeout is not None:
+        response["stateful_timeout"] = timeout
+    return {
+        "@timestamp": ts or datetime.now(timezone.utc).isoformat(),
+        "event": {"index": ".ds-wazuh-findings-v5-mcp-requests-000001", "doc_id": event_id},
+        "wazuh": {"active_response": response, "agent": {"id": agent}},
+    }
+
+
+def ar_hits(*docs):
+    return {"hits": {"total": {"value": len(docs)}, "hits": [{"_source": d} for d in docs]}}
+
+
+def event_hits(**events):
+    return {"hits": {"hits": [{"_id": i, "_source": src} for i, src in events.items()]}}
+
+
+EVENT_INDEX = ".ds-wazuh-findings-v5-mcp-requests-000001"
+
+
 class TestActiveResponse:
+    """5.0 has no active-response API: requests go through an Active Response monitor, history
+    comes from the wazuh-active-responses data stream."""
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "tool,arguments",
@@ -510,26 +557,233 @@ class TestActiveResponse:
             ("wazuh_active_response", {"command": "restart-wazuh", "agent_id": "003"}),
         ],
     )
-    async def test_refused_without_dispatch(self, monkeypatch, tool, arguments):
-        backend = Backend()
+    async def test_refused_without_a_request_stream(self, monkeypatch, tool, arguments):
+        backend = Backend(manager=AGENT_003)
         error, text = await call(monkeypatch, backend, tool, arguments, scopes=("wazuh:read", "wazuh:write"))
         assert error and "Wazuh 5.0 removed PUT /active-response" in text
+        assert not any(p == "/active-response" for _, p, _ in backend.requests)
+        assert backend.writes == []
+
+    @pytest.mark.asyncio
+    async def test_block_ip_writes_one_request(self, monkeypatch):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        error, text = await call(
+            monkeypatch,
+            backend,
+            "wazuh_block_ip",
+            {"ip_address": "203.0.113.9", "agent_id": "003"},
+            scopes=("wazuh:read", "wazuh:write"),
+        )
+        assert not error, text
+        [(index, doc_id, doc)] = backend.writes
+        assert index == STREAM
+        assert doc["event"]["action"] == "block-ip"
+        assert doc["source"] == {"ip": "203.0.113.9"}
+        assert doc["wazuh"] == {"agent": {"id": "003"}}
+        assert doc["tags"] == [wcs.AR_REQUEST_TAG]
+        result = payload(text)["data"]
+        assert result["execution_status"] == "requested" and result["request_id"] == doc_id
         assert not any(p == "/active-response" for _, p, _ in backend.requests)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "tool,arguments",
+        "method,args,action,fields",
         [
-            ("wazuh_check_blocked_ip", {"ip_address": "203.0.113.9"}),
-            ("wazuh_check_agent_isolation", {"agent_id": "003"}),
-            ("wazuh_check_user_status", {"agent_id": "003", "username": "alice"}),
+            ("block_ip", ("203.0.113.9", None, True), "block-ip-all", {"source": {"ip": "203.0.113.9"}}),
+            ("firewall_drop", ("003", "203.0.113.9"), "block-ip", {"source": {"ip": "203.0.113.9"}}),
+            ("host_deny", ("003", "203.0.113.9"), "block-ip", {"source": {"ip": "203.0.113.9"}}),
+            ("disable_user", ("003", "alice"), "disable-account", {"user": {"name": "alice"}}),
+            ("kill_process", ("003", 4242), "kill-process", {"process": {"pid": 4242}}),
+            ("quarantine_file", ("003", "/tmp/x.sh"), "quarantine-file", {"file": {"path": "/tmp/x.sh"}}),
+            ("isolate_host", ("003",), "isolate-host", {}),
         ],
     )
-    async def test_history_checks_refuse_instead_of_an_all_clear(self, monkeypatch, tool, arguments):
+    async def test_each_action(self, method, args, action, fields):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        await getattr(backend.client, method)(*args)
+        [(_, _, doc)] = backend.writes
+        assert doc["event"]["action"] == action
+        for key, value in fields.items():
+            assert doc[key] == value
+        assert ("wazuh" in doc) == (action != "block-ip-all")
+
+    @pytest.mark.asyncio
+    async def test_unknown_agent_writes_nothing(self):
+        backend = Backend(manager=NO_AGENT, ar_stream=STREAM)
+        with pytest.raises(ValueError, match="not found"):
+            await backend.client.isolate_host("042")
+        assert backend.writes == []
+
+    @pytest.mark.asyncio
+    async def test_guards_still_apply(self):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        with pytest.raises(ValueError, match="protected"):
+            await backend.client.block_ip("127.0.0.1", "003")
+        with pytest.raises(ValueError, match="explicit target"):
+            await backend.client.block_ip("203.0.113.9")
+        assert backend.writes == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "method,args",
+        [
+            ("run_active_response", ("003", "restart-wazuh")),
+            ("firewall_allow", ("003", "203.0.113.9")),
+            ("restore_file", ("003", "/tmp/x.sh")),
+        ],
+    )
+    async def test_no_5x_equivalent_is_refused(self, method, args):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        backend.client._ar_firewall_undo_command = "!undo"
+        with pytest.raises(WazuhV5Unsupported, match="no Wazuh 5.x equivalent"):
+            await getattr(backend.client, method)(*args)
+        assert backend.writes == []
+
+    @pytest.mark.asyncio
+    async def test_a_write_that_already_landed_counts_as_written(self):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        backend.write_status = 409
+        result = await backend.client.isolate_host("003")
+        assert result["data"]["execution_status"] == "requested"
+
+    @pytest.mark.asyncio
+    async def test_a_refused_write_says_what_to_grant(self):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        backend.write_status = 403
+        with pytest.raises(ValueError, match="'index' action group"):
+            await backend.client.isolate_host("003")
+
+    @pytest.mark.asyncio
+    async def test_no_writes_through_cross_cluster_search(self):
+        backend = Backend(manager=AGENT_003, ar_stream=STREAM)
+        backend.client._indexer_client.ccs_prefix = "eu"
+        with pytest.raises(ValueError, match="cross-cluster"):
+            await backend.client.isolate_host("003")
+        assert backend.writes == []
+
+    # --- history -----------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_blocked_ip_from_the_response_stream(self):
+        backend = Backend(
+            indexer={
+                wcs.ACTIVE_RESPONSES_INDEX: ar_hits(ar_doc("block-ip", "e1"), ar_doc("block-ip", "e2")),
+                EVENT_INDEX: event_hits(
+                    e1={"source": {"ip": "203.0.113.9"}, "tags": [wcs.AR_REQUEST_TAG]},
+                    e2={"source": {"ip": "198.51.100.1"}},
+                ),
+            }
+        )
+        result = (await backend.client.check_blocked_ip("203.0.113.9", agent_id="003"))["data"]
+        assert result["blocked"] is True and result["matching_responses"] == 1
+        assert result["responses"][0]["event_id"] == "e1"
+        index, body = backend.searches[0]
+        assert index == wcs.ACTIVE_RESPONSES_INDEX
+        assert {"range": {"@timestamp": {"gte": "now-24h"}}} in body["query"]["bool"]["filter"]
+        assert backend.searches[1][0] == EVENT_INDEX
+        assert body["sort"] == [{"@timestamp": {"order": "desc"}}]
+
+    @pytest.mark.asyncio
+    async def test_an_expired_stateful_block_is_not_active(self):
+        old = "2026-01-01T00:00:00.123456789Z"
+        backend = Backend(
+            indexer={
+                wcs.ACTIVE_RESPONSES_INDEX: ar_hits(ar_doc("block-ip", "e1", kind="stateful", timeout=180, ts=old)),
+                EVENT_INDEX: event_hits(e1={"source": {"ip": "203.0.113.9"}}),
+            }
+        )
+        result = (await backend.client.check_blocked_ip("203.0.113.9"))["data"]
+        assert result["blocked"] is False and result["matching_responses"] == 1
+        assert result["responses"][0]["expires_at"].startswith("2026-01-01T00:03:00")
+
+    @pytest.mark.asyncio
+    async def test_no_response_is_not_blocked(self):
         backend = Backend()
-        error, text = await call(monkeypatch, backend, tool, arguments)
-        assert error and "wazuh-active-responses" in text
-        assert backend.searches == []
+        result = (await backend.client.check_blocked_ip("203.0.113.9"))["data"]
+        assert result["blocked"] is False and result["matching_responses"] == 0
+
+    @pytest.mark.asyncio
+    async def test_unanswered_requests_are_pending(self):
+        backend = Backend(
+            ar_stream=STREAM,
+            indexer={STREAM: {"hits": {"hits": [{"_id": "r1"}, {"_id": "r2"}]}}},
+        )
+        result = (await backend.client.check_blocked_ip("203.0.113.9", agent_id="003"))["data"]
+        assert result["blocked"] is False and result["pending_requests"] == 4  # block-ip and block-ip-all
+
+    @pytest.mark.asyncio
+    async def test_event_indices_the_manager_would_refuse_are_not_read(self):
+        doc = ar_doc("block-ip", "e1")
+        doc["event"]["index"] = "wazuh-alerts-4.x-2026.01.01"
+        backend = Backend(indexer={wcs.ACTIVE_RESPONSES_INDEX: ar_hits(doc)})
+        result = (await backend.client.check_blocked_ip("203.0.113.9"))["data"]
+        assert result["matching_responses"] == 0
+        assert [i for i, _ in backend.searches] == [wcs.ACTIVE_RESPONSES_INDEX]
+
+    @pytest.mark.asyncio
+    async def test_user_status(self):
+        old = "2026-01-01T00:00:00Z"
+        backend = Backend(
+            indexer={
+                wcs.ACTIVE_RESPONSES_INDEX: ar_hits(
+                    ar_doc("disable-account", "e1", kind="stateful", timeout=600, ts=old),
+                    ar_doc("disable-account", "e2"),
+                ),
+                EVENT_INDEX: event_hits(e1={"user": {"name": "alice"}}, e2={"user": {"name": "bob"}}),
+            }
+        )
+        result = (await backend.client.check_user_status("003", "alice"))["data"]
+        assert result["disable_action_found"] and result["enable_action_found"]
+        assert result["likely_disabled"] is False
+
+    @pytest.mark.asyncio
+    async def test_isolation(self):
+        backend = Backend(
+            manager=AGENT_003,
+            indexer={wcs.ACTIVE_RESPONSES_INDEX: ar_hits(ar_doc("isolate.sh", "e1", location="defined-agent"))},
+        )
+        result = (await backend.client.check_agent_isolation("003"))["data"]
+        assert result["isolation_confirmed"] is True and result["status"] == "active"
+        agent_filter = backend.searches[0][1]["query"]["bool"]["filter"][-1]["bool"]["should"]
+        assert {"term": {"wazuh.active_response.agent_id": "003"}} in agent_filter
+        assert {"term": {"wazuh.active_response.location": "all"}} in agent_filter
+
+    @pytest.mark.asyncio
+    async def test_history_needs_the_indexer(self):
+        backend = Backend(manager=AGENT_003, with_indexer=False)
+        for check in (
+            backend.client.check_blocked_ip("203.0.113.9"),
+            backend.client.check_agent_isolation("003"),
+            backend.client.check_user_status("003", "alice"),
+        ):
+            with pytest.raises(IndexerNotConfiguredError):
+                await check
+
+    @pytest.mark.asyncio
+    async def test_aggregations_leave_out_requests(self):
+        backend = Backend(indexer={wcs.FINDINGS_INDEX: {"hits": {"total": {"value": 0}}, "aggregations": {}}})
+        await backend.client._indexer_client.aggregate_alerts()
+        assert backend.searches[0][1]["query"]["bool"]["must_not"] == [{"term": {"tags": wcs.AR_REQUEST_TAG}}]
+
+
+class TestRequestStreamSetting:
+    @pytest.mark.parametrize("raw,expected", [(None, None), ("", None), ("  ", None), (STREAM, STREAM)])
+    def test_accepted(self, raw, expected):
+        assert normalize_ar_request_stream(raw) == expected
+
+    @pytest.mark.parametrize(
+        "raw", ["wazuh-events-v5-mcp", "wazuh-findings-v5*", "wazuh-findings-v5-", "Wazuh-Findings-v5-x", "x/../y"]
+    )
+    def test_refused(self, raw):
+        with pytest.raises(ConfigurationError):
+            normalize_ar_request_stream(raw)
+
+    def test_per_cluster(self):
+        base = {"id": "c", "wazuh_host": "m", "wazuh_user": "u", "wazuh_pass": "p"}
+        assert _cluster_config({**base, "ar_request_stream": STREAM}).wazuh_ar_request_stream == STREAM
+        assert _cluster_config(base).wazuh_ar_request_stream is None
+        with pytest.raises(ValueError, match="ar_request_stream"):
+            _cluster_config({**base, "ar_request_stream": "wazuh-alerts-x"})
 
 
 # ---------------------------------------------------------------------------
@@ -677,16 +931,15 @@ class TestUnknownVersion:
         backend = Backend(indexer={wcs.FINDINGS_INDEX: {**EMPTY_HITS, "_shards": {"total": 3}}})
         self._manager_down(monkeypatch, backend)
         await backend.client.get_alerts(limit=5)
-        with pytest.raises(WazuhV5Unsupported):
-            await backend.client.check_blocked_ip("203.0.113.9")
-        assert [i for i, _ in backend.searches] == [wcs.FINDINGS_INDEX, wcs.FINDINGS_INDEX]
+        await backend.client.check_blocked_ip("203.0.113.9")
+        assert [i for i, _ in backend.searches] == [wcs.FINDINGS_INDEX, wcs.FINDINGS_INDEX, wcs.ACTIVE_RESPONSES_INDEX]
 
     @pytest.mark.asyncio
     async def test_without_an_indexer_the_check_refuses(self, monkeypatch):
         backend = Backend(with_indexer=False)
         self._manager_down(monkeypatch, backend)
         with pytest.raises(client_module.WazuhVersionUnknown):
-            await backend.client._refuse_ar_history_on_v5()
+            await backend.client._ar_history_is_v5()
 
     @pytest.mark.asyncio
     async def test_a_set_version_needs_no_manager(self, monkeypatch):
@@ -722,7 +975,7 @@ class TestRuleIdOn5x:
         rule = "8784f095-729a-5912-9315-119722b444ed"
         error, text = await call(monkeypatch, backend, "get_wazuh_alerts", {"rule_id": rule})
         assert not error, text
-        assert {"term": {"wazuh.rule.id": rule}} in backend.searches[0][1]["query"]["bool"]["must"]
+        assert {"term": {"wazuh.rule.id": rule}} in backend.searches[0][1]["query"]["bool"]["must"][0]["bool"]["must"]
 
     @pytest.mark.parametrize("bad", ["8784f095", "1234567", "abc", "8784f095-729a-5912-9315-119722b444ed; x"])
     def test_other_formats_are_refused(self, bad):
