@@ -70,6 +70,7 @@ cp config/clusters.json.example config/clusters.json
 | `wazuh_port` | | `55000` | 1–65535 |
 | `verify_ssl` | | `true` | Manager TLS verification. See [TLS](#tls) |
 | `api_version` | | `auto` | `auto`, `4` or `5`, as `WAZUH_API_VERSION`. Each cluster is checked on its own, so 4.x and 5.x clusters can be mixed |
+| `ar_request_stream` | | | Wazuh 5.x active-response requests for this cluster, as `WAZUH_AR_REQUEST_STREAM`. Not inherited from the environment |
 | `indexer_host` | | | Needed for alert and vulnerability tools on this cluster. An `http://` prefix selects plain HTTP |
 | `indexer_port` | | `9200` | 1–65535 |
 | `indexer_user`, `indexer_pass` | | | Indexer credentials |

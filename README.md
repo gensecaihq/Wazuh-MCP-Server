@@ -36,7 +36,7 @@ Let your Agents or an MCP client — Claude, Open WebUI backed by a local model,
 | Wazuh version | Status |
 |---|---|
 | 4.8.0 – 4.14.11 | Supported. Alert, vulnerability and alert-backed compliance tools need the Wazuh Indexer |
-| 5.0.0 | Supported. The version is detected from the Manager. Most tools need the Wazuh Indexer, and the active-response tools are refused because 5.0 has no API for them ([details](WAZUH_COMPATIBILITY.md#wazuh-5x)) |
+| 5.0.0 | Supported. The version is detected from the Manager. Most tools need the Wazuh Indexer. 5.0 has no active-response API: the action tools request responses through Indexer monitors you set up, and are refused until you do ([details](WAZUH_COMPATIBILITY.md#wazuh-5x)) |
 | 4.7 and earlier | Not supported |
 
 What was checked, differences between versions, and the API permissions needed: [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md).

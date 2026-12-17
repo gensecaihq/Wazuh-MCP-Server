@@ -10,6 +10,8 @@ Sources: the Wazuh 5.0.0 index templates (wazuh-indexer-plugins, tag v5.0.0) and
 field reference at documentation.wazuh.com.
 """
 
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 # Findings and events are data streams (wazuh-findings-v5-<category>, wazuh-events-v5-<category>).
@@ -28,6 +30,19 @@ INVENTORY_INDEX = {
     "packages": "wazuh-states-inventory-packages",
 }
 RULES_INDEX = "wazuh-threatintel-rules"
+
+# Active responses (5.x): an Alerting monitor of the Active Response type writes one document
+# per response to this data stream, and every Manager node turns those into agent tasks. There
+# is no API to trigger one. Sources: wazuh/wazuh docs/ref/modules/active-response and
+# framework/wazuh/core/indexer/active_response.py at v5.0.0.
+ACTIVE_RESPONSES_INDEX = "wazuh-active-responses*"
+# What the Manager accepts as the event a response refers to (EVENT_INDEX_PATTERN in its source)
+AR_EVENT_INDEX = re.compile(r"^(?:\.ds-)?wazuh-(?:events|findings)-v5-[a-z0-9][a-z0-9._-]*\Z")
+# Active Response monitors may only watch findings indices (RestIndexMonitorAction in
+# wazuh-indexer-alerting), so this server's response requests go to a findings data stream.
+AR_REQUEST_STREAM = re.compile(r"^wazuh-findings-v5-[a-z0-9][a-z0-9._-]*\Z")
+# Tag on every request document; the alert tools leave these documents out.
+AR_REQUEST_TAG = "wazuh-mcp-ar-request"
 
 AGENT_ID = "wazuh.agent.id"
 AGENT_NAME = "wazuh.agent.name"
@@ -282,4 +297,67 @@ def sca_policy_summary(policy: Dict[str, Any], result_counts: Dict[str, int], to
         "invalid": max(invalid, 0),
         "total_checks": total,
         "score": int(passed * 100 / (passed + failed)) if (passed + failed) else 0,
+    }
+
+
+def _parse_time(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        # date_nanos may carry more than the 6 fractional digits fromisoformat reads
+        match = re.match(r"^(.*T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(.*)$", value)
+        if not match:
+            return None
+        head, fraction, zone = match.groups()
+        try:
+            parsed = datetime.fromisoformat(f"{head}.{(fraction or '0')[:6]}{zone.replace('Z', '+00:00')}")
+        except ValueError:
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def active_response_record(
+    source: Dict[str, Any], event: Optional[Dict[str, Any]], now: Optional[datetime] = None
+) -> Dict[str, Any]:
+    """One wazuh-active-responses document, with the fields of the event it responded to.
+
+    ``active`` is False once a stateful response's timeout has passed (the agent ran the script
+    again with "disable"), True before that, and None for a stateless one, which is never reverted.
+    The time is when the response was queued: the agent runs it on its next check-in.
+    """
+    now = now or datetime.now(timezone.utc)
+    ar = _get(source, "wazuh.active_response") or {}
+    location = ar.get("location")
+    if location == "defined-agent":
+        target = ar.get("agent_id")
+    elif location == "all":
+        target = "all"
+    else:
+        target = _get(source, AGENT_ID)
+    requested = _parse_time(source.get(TIMESTAMP))
+    expires = None
+    active: Optional[bool] = None
+    if ar.get("type") == "stateful" and requested is not None:
+        expires = requested + timedelta(seconds=int(ar.get("stateful_timeout") or 0))
+        active = now < expires
+    event = event or {}
+    return {
+        "timestamp": source.get(TIMESTAMP),
+        "name": ar.get("name"),
+        "executable": ar.get("executable"),
+        "extra_arguments": ar.get("extra_arguments"),
+        "type": ar.get("type"),
+        "location": location,
+        "target_agent": target,
+        "expires_at": expires.isoformat() if expires else None,
+        "active": active,
+        "event_index": _get(source, "event.index"),
+        "event_id": _get(source, "event.doc_id"),
+        "source_ip": _get(event, "source.ip"),
+        "user_name": _get(event, "user.name"),
+        "process_pid": _get(event, "process.pid"),
+        "file_path": _get(event, "file.path"),
+        "requested_by_this_server": AR_REQUEST_TAG in _as_list(event.get("tags")),
     }

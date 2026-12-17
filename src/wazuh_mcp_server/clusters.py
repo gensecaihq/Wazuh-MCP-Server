@@ -47,6 +47,7 @@ from wazuh_mcp_server.config import (
     ConfigurationError,
     WazuhConfig,
     normalize_api_version,
+    normalize_ar_request_stream,
     normalize_host,
     tls_verify,
     validate_port,
@@ -160,6 +161,10 @@ def _cluster_config(entry: Dict[str, Any]) -> WazuhConfig:
         verify_ssl=(ca_bundle or True) if verify_manager else False,
         # Each cluster is probed on its own, so 4.x and 5.x clusters can be mixed
         wazuh_api_version=field("api_version", lambda: normalize_api_version(str(resolved.get("api_version", "auto")))),
+        # Per cluster, not inherited: each Indexer has its own stream and monitors
+        wazuh_ar_request_stream=field(
+            "ar_request_stream", lambda: normalize_ar_request_stream(str(resolved.get("ar_request_stream") or ""))
+        ),
         # Left as given: an http:// prefix is how a plain-HTTP indexer is selected
         wazuh_indexer_host=resolved.get("indexer_host"),
         wazuh_indexer_port=field(
