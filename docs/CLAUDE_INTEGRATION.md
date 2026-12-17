@@ -59,7 +59,7 @@ Unless an identity provider is configured (see [Sign-in through your identity pr
 
   `id`, `name`, `key_hash`, `created_at` are required; `scopes`, `expires_at` and `active` are optional. Changing `AUTH_SECRET_KEY` invalidates every hash.
 
-If no key is configured, the server generates a temporary key at startup. In production that key is read-only and never displayed, so nobody can sign in with it; only with `ENVIRONMENT=development` is it printed (with read and write scope). Configure a key explicitly.
+If no key is configured, the server generates a temporary key at startup. That key is read-only. In production it is never displayed, so nobody can sign in with it; only with `ENVIRONMENT=development` is it printed. Configure a key explicitly.
 
 ## Add the connector in Claude
 
@@ -230,7 +230,7 @@ curl -s http://127.0.0.1:3000/mcp \
 `server/discover` returns the supported versions and capabilities:
 
 ```json
-{"resultType": "complete", "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], "capabilities": {"tools": {}, "prompts": {}, "resources": {}, "completions": {}}, "ttlMs": 3600000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "Wazuh MCP Server", "version": "4.3.0"}}}
+{"resultType": "complete", "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], "capabilities": {"tools": {}, "prompts": {}, "resources": {}, "completions": {}}, "ttlMs": 3600000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "Wazuh MCP Server", "version": "5.1.1"}}}
 ```
 
 ### Legacy handshake (2025-11-25 and earlier)
@@ -261,7 +261,7 @@ with httpx.Client(base_url=BASE) as client:
 
 Do not send an `Origin` header from scripts unless it is listed in `ALLOWED_ORIGINS`; a local test with `Origin: http://localhost` returned `403 {"detail":"Origin not allowed: http://localhost"}`.
 
-Read-only tokens see 41 tools; tokens with `wazuh:write` see all 55 (plus `list_wazuh_clusters` in [multi-cluster](MULTI_CLUSTER.md) mode).
+Read-only tokens see 42 tools; tokens with `wazuh:write` see all 56 (plus `list_wazuh_clusters` in [multi-cluster](MULTI_CLUSTER.md) mode).
 
 ---
 

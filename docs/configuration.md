@@ -13,7 +13,7 @@ Every environment variable the server reads, with its default, validation and ef
 
 ### Startup validation
 
-Invalid values stop the server at startup: it logs the error and exits with a non-zero status. The checks cover port ranges, positive integers, `ENVIRONMENT`, `AUTH_MODE`, boolean spelling, toolset names, `MAX_MEMORY_MB`, `WAZUH_CA_BUNDLE`, the active-response undo command names, the `OAUTH_IDP_*` settings, the clusters file and, in production, `AUTH_SECRET_KEY`. Each table below lists the checks that apply to that variable.
+Invalid values stop the server at startup: it logs the error and exits with a non-zero status. The checks cover port ranges, positive integers, `ENVIRONMENT`, `AUTH_MODE`, boolean spelling, toolset names, `MAX_MEMORY_MB`, `WAZUH_CA_BUNDLE`, the active-response undo command names, the `OAUTH_IDP_*` settings, `WAZUH_API_VERSION`, a `WAZUH_HOST`/`WAZUH_INDEXER_HOST` that contains a port or path, the clusters file and, in production, `AUTH_SECRET_KEY`. Each table below lists the checks that apply to that variable.
 
 `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS` must be non-empty: if any is missing, startup fails with `Required Wazuh Manager settings are not set: <names>`. Whether the Manager is reachable and the credentials are valid is not checked at startup; a wrong host or password shows up on the first tool call (see [Troubleshooting](TROUBLESHOOTING.md#tool-calls-fail-with-connection-errors)).
 
@@ -30,14 +30,14 @@ Supported versions: Wazuh 4.8.0 – 4.14.11 and 5.0.0 (see [Wazuh Compatibility]
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `WAZUH_HOST` | *(none)* | **Required.** Manager hostname or IP. Any `http://`/`https://` prefix and trailing `/` are removed. The Manager API is always called over HTTPS |
+| `WAZUH_HOST` | *(none)* | **Required.** Manager hostname or IP. Any `http://`/`https://` prefix and trailing `/` are removed; a port or path is refused (use `WAZUH_PORT`). The Manager API is always called over HTTPS |
 | `WAZUH_USER` | *(none)* | **Required.** Manager API user |
 | `WAZUH_PASS` | *(none)* | **Required.** Manager API password |
 | `WAZUH_PORT` | `55000` | Manager API port (1–65535) |
 | `WAZUH_VERIFY_SSL` | `true` | *Strict.* Verify the Manager's TLS certificate |
 | `WAZUH_ALLOW_SELF_SIGNED` | `false` | *Strict.* `true` disables Manager certificate verification (needed for the stock self-signed certificate unless you reissue it; see [Manager TLS](#manager-tls)). Applies only to the Manager configured here, not to the Indexer or to `clusters.json` entries |
 | `WAZUH_CA_BUNDLE` | *(none)* | PEM file of the CA(s) to trust for the Manager and Indexer instead of the system store. Startup fails if the file does not exist. Not used for a connection whose verification is off; a warning is logged when that is the Manager. Also the default `ca_bundle` for [clusters.json](MULTI_CLUSTER.md#tls) entries |
-| `WAZUH_API_VERSION` | `auto` | *Strict.* Wazuh major version: `auto` reads it from the Manager's `GET /`, `4` or `5` skips the check. A full version such as `4.14.11` is accepted. See [Wazuh 5.x](../WAZUH_COMPATIBILITY.md#wazuh-5x) |
+| `WAZUH_API_VERSION` | `auto` | Wazuh major version: `auto` reads it from the Manager's `GET /`, `4` or `5` skips the check. Also accepts `4.x`/`5.x`, a `v` prefix and a full version such as `4.14.11`; any other value stops the server at startup. See [Wazuh 5.x](../WAZUH_COMPATIBILITY.md#wazuh-5x) |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Timeout for Manager and Indexer requests (1–300). `clusters.json` entries use their own `request_timeout_seconds` |
 | `MAX_CONNECTIONS` | `10` | Maximum concurrent Manager requests, and the Manager connection pool size (1–100). `clusters.json` entries always use 10 |
 | `MAX_ALERTS_PER_QUERY` | `1000` | Largest `limit` accepted by `get_wazuh_alerts` and `search_security_events` (1–10000); also advertised as the schema maximum. Other tools keep their own caps |
@@ -94,7 +94,7 @@ The Indexer is required for alert search, alert aggregation, vulnerability tools
 | `TOKEN_LIFETIME_HOURS` | `24` | Lifetime of JWTs issued by `POST /auth/token` (1–8760) |
 | `MCP_API_KEY` | *(none)* | A single API key: `wazuh_` followed by 43 URL-safe characters (49 in total). Generate with `python -c "import secrets; print('wazuh_' + secrets.token_urlsafe(32))"`. A value in any other format stops the server at startup |
 | `MCP_API_KEY_SCOPES` | `wazuh:read` | Space-separated scopes for `MCP_API_KEY`: `wazuh:read`, `wazuh:write`. Unknown scopes are dropped. Add `wazuh:write` to allow the active-response tools |
-| `API_KEYS` | *(none)* | JSON array of keys with individual scopes (see [Multiple API keys](#multiple-api-keys)). Ignored when `MCP_API_KEY` is set. Invalid JSON, or anything other than an array of objects, stops the server at startup |
+| `API_KEYS` | *(none)* | JSON array of keys with individual scopes (see [Multiple API keys](#multiple-api-keys)). Ignored when `MCP_API_KEY` is set. Invalid JSON, or anything other than a non-empty array of objects, stops the server at startup |
 | `AUTHLESS_ALLOW_WRITE` | `false` | *Opt-in.* With `AUTH_MODE=none`, grant `wazuh:write` to every caller. Otherwise authless callers are read-only |
 
 When no key is configured, the server generates one for the life of the process:
@@ -204,7 +204,7 @@ The check uses the address of the TCP connection, never `X-Forwarded-For` or `X-
 
 Only legacy (`initialize`-based) MCP clients create sessions; requests using the 2026-07-28 stateless protocol do not. Stored client metadata is truncated (client name, version and title; capability names only).
 
-The session caps apply to the in-memory store; Redis expires keys itself and holds them outside the process. Eviction trades a memory outage for a re-initialize: a client holding several principals' credentials (or any caller in `AUTH_MODE=none`) can push other sessions out, and those clients then initialize again. Sessions also expire after 30 minutes without activity whatever the storage, so a `SESSION_TTL_SECONDS` above `1800` does not make them last longer.
+The session caps apply to the in-memory store; Redis expires keys itself and holds them outside the process. Eviction trades a memory outage for a re-initialize: a client holding several principals' credentials (or any caller in `AUTH_MODE=none`) can push other sessions out, and those clients then initialize again. Sessions expire after 30 minutes without activity in memory, and after `SESSION_TTL_SECONDS` without activity with Redis.
 
 With `REDIS_URL` set, the server starts even if Redis is unreachable. While Redis is down, session requests get `503 {"error": "Session store unavailable; retry shortly"}` with `Retry-After: 5`, and `/ready` returns `503`.
 
@@ -215,12 +215,12 @@ With `REDIS_URL` set, the server starts even if Redis is unreachable. While Redi
 | `WAZUH_TOOLSETS` | `all` | Comma-separated toolsets to expose: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `compliance`, `system`, `response`, or `all`. Unknown names fail startup |
 | `WAZUH_DISABLED_TOOLS` | *(none)* | Comma-separated tool names to hide, applied after `WAZUH_TOOLSETS`. Unknown names fail startup |
 | `MAX_TOOL_RESPONSE_CHARS` | `1000000` | Maximum characters in one tool result (positive integer). Longer results are cut, with a note asking the caller to narrow the query |
-| `RESPONSE_FORMAT` | `json` | `gcf` encodes tool results in Graph Compact Format, which uses fewer tokens and loses no data. It needs the `gcf-python` package, which `requirements.txt` and the Docker image include. Without it, and on any encoding error, results fall back to JSON. Any other value means JSON |
+| `RESPONSE_FORMAT` | `json` | `gcf` encodes the record results of `get_wazuh_alerts`, `search_security_events`, `get_wazuh_vulnerabilities` and `get_wazuh_critical_vulnerabilities` in Graph Compact Format, which uses fewer tokens and loses no data. It needs the `gcf-python` package, which `requirements.txt` and the Docker image include. Without it, and on any encoding error, results fall back to JSON. Any other value means JSON |
 
 How tool exposure works:
 
 - **Hidden tools** are removed from `tools/list`. A `tools/call` for one returns an `isError` result: `Tool '<name>' is disabled on this server`. Scope filtering still applies to the tools that remain.
-- **Catalogue size:** the full catalogue of 56 tools is about 29 KB of JSON and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
+- **Catalogue size:** the full catalogue of 56 tools is about 33 KB of JSON and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
 - **External traffic:** `web_search` (`search_external_context`) is the only toolset that sends data outside your network. Drop it for air-gapped deployments.
 - **Annotations and schemas:** every tool carries MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and a closed input schema (`additionalProperties: false`). Annotations are hints for clients; the server still enforces authorization by scope.
 
@@ -232,7 +232,7 @@ How tool exposure works:
 | `WAZUH_REQUIRE_ACTION_CONFIRMATION` | `true` when `ENVIRONMENT=production`, otherwise `false` | *Strict.* Every `wazuh:write` tool must be called with `confirm=true`. Write tools always advertise the optional `confirm` flag. An explicit value wins over the environment default; an empty value counts as unset |
 | `WAZUH_ALLOW_MANAGER_AR` | `false` | *Strict.* Allows host-level actions against agent `000` (the Manager itself): isolate, kill, disable user, quarantine, generic active response, the IP-block tools with that agent, and `wazuh_restart` with `target=manager` |
 | `WAZUH_ALLOW_FLEET_AR` | `false` | *Strict.* Allows `wazuh_block_ip` with `all_agents=true` (a block on every agent at once) |
-| `WAZUH_QUARANTINE_DENY_PREFIXES` | *(none)* | Comma-separated directories `wazuh_quarantine_file` refuses, in addition to the built-in list, which cannot be removed: `/etc`, `/boot`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/usr`, `/proc`, `/sys`, `/dev`, `/var/ossec`, `/var/lib`, their `/private/...` forms on macOS, `/Library`, `/System`, `/Applications`, `C:\Windows`, `C:\Program Files` and `C:\Program Files (x86)`. Matching is case-insensitive and treats `/` and `\` alike |
+| `WAZUH_QUARANTINE_DENY_PREFIXES` | *(none)* | Comma-separated directories `wazuh_quarantine_file` refuses, in addition to the built-in list, which cannot be removed: `/etc`, `/boot`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/usr`, `/proc`, `/sys`, `/dev`, `/var/ossec`, `/var/lib`, `/private/etc` and `/private/var/ossec` (macOS), `/Library`, `/System`, `/Applications`, `C:\Windows`, `C:\Program Files` and `C:\Program Files (x86)`. Matching is case-insensitive and treats `/` and `\` alike |
 | `WAZUH_QUARANTINE_ALLOW_PREFIXES` | *(none)* | When set, `wazuh_quarantine_file` only accepts paths under these directories (the deny list still applies). Paths must always be absolute |
 | `WAZUH_AR_FIREWALL_UNDO_COMMAND` | *(none)* | Name of an active-response command you have deployed that removes a `firewall-drop` block. `wazuh_firewall_allow` refuses to run without it, because stock Wazuh cannot remove a block through the API. The name must match `[A-Za-z0-9_-]{1,64}`; a leading `!` is added if missing. An invalid name fails startup |
 | `WAZUH_AR_HOSTDENY_UNDO_COMMAND` | *(none)* | Same, for removing a `host-deny` block with `wazuh_host_allow` |
@@ -270,7 +270,7 @@ Variables not listed on this page are not read by the server. In particular, `VE
 
 | Scope | Tools | Covers |
 |-------|-------|--------|
-| `wazuh:read` | 41 | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
+| `wazuh:read` | 42 | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
 | `wazuh:write` | 14 | Active response (block, isolate, kill, disable user, quarantine, restart, generic command) and the matching rollback tools |
 
 - **Fail-closed:** a token without a scope claim is read-only.

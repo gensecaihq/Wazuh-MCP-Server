@@ -145,7 +145,7 @@ docker compose -f compose.yml -f compose.local-llm.yml up -d
 
 This adds vLLM (default model Qwen3.6-35B-A3B FP8, about 42 GB of VRAM on one NVIDIA GPU; not published on a host port) and Open WebUI on `127.0.0.1:8080`. In Open WebUI's admin settings, add an MCP (Streamable HTTP) tool server at `http://wazuh-main-server:3000/mcp` with a bearer token.
 
-For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_TOOLS`, and check tool selection before rollout with `evals/tool_selection.py` (25 SOC scenarios, including two prompt-injection cases, against any OpenAI-compatible endpoint; no tools are executed). Model sizing, Ollama and LiteLLM are covered in the [Local LLM Guide](docs/LOCAL_LLM.md).
+For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_TOOLS`, and check tool selection before rollout with `evals/tool_selection.py` (26 SOC scenarios, including two prompt-injection cases, against any OpenAI-compatible endpoint; no tools are executed). Model sizing, Ollama and LiteLLM are covered in the [Local LLM Guide](docs/LOCAL_LLM.md).
 
 ---
 
@@ -166,8 +166,8 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 | `response` — rollback | 5 W | `wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow` |
 | `response` — verification | 5 R | `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_process`, `wazuh_check_user_status`, `wazuh_check_file_quarantine` |
 
-- Totals: 41 read tools, 14 write tools. Tokens without `wazuh:write` do not see the write tools in `tools/list`.
-- In multi-cluster mode a 56th tool, `list_wazuh_clusters` (`system`, read), is added and every tool accepts an optional `cluster_id`.
+- Totals: 42 read tools, 14 write tools. Tokens without `wazuh:write` do not see the write tools in `tools/list`.
+- In multi-cluster mode a 57th tool, `list_wazuh_clusters` (`system`, read), is added and every tool accepts an optional `cluster_id`.
 - `WAZUH_DISABLED_TOOLS` hides individual tools. Hidden tools are removed from `tools/list` and refused by `tools/call`; unknown toolset or tool names stop the server at startup.
 - Every tool carries MCP annotations derived from its scope: read tools are `readOnlyHint: true`; containment tools are `destructiveHint: true`; rollback tools are `destructiveHint: false`; only `search_external_context` is `openWorldHint: true`.
 - Input schemas are closed (`additionalProperties: false`); undeclared arguments are refused.
@@ -196,7 +196,7 @@ Per-tool parameters: [API documentation](docs/api/).
 | **Audit log** | Every write-tool call that passes the scope and confirmation checks is logged before and after execution (logger `wazuh_mcp_server.audit`) with the principal, session, arguments and outcome. |
 | **Redaction** | Credentials and tokens are redacted from tool output in every response format, and from server logs. |
 | **Input validation** | Typed validation of agent IDs, IPs, paths and command names; Indexer queries are built as Query DSL, not by string interpolation. |
-| **Rate limiting** | Sliding window, default 100 requests per 60 s (`RATE_LIMIT_REQUESTS`, `RATE_LIMIT_WINDOW`): per principal and client IP on `/mcp` and `/`, per client IP on other endpoints except the probe endpoints (`/health`, `/ready`, `/metrics` and their `/healthz`, `/readyz`, `/live`, `/livez` aliases). Failed authentication is rate limited by client IP. Set `TRUSTED_PROXIES` when running behind a proxy. |
+| **Rate limiting** | Sliding window, default 100 requests per 60 s (`RATE_LIMIT_REQUESTS`, `RATE_LIMIT_WINDOW`): per principal and client IP on `/mcp` and `/`, per client IP on other endpoints except the probe endpoints (`/health`, `/ready`, `/metrics`). Failed authentication is rate limited by client IP. Set `TRUSTED_PROXIES` when running behind a proxy. |
 | **Resource bounds** | Circuit breaker on Wazuh calls: opens after 5 consecutive failures, retries after 60 s. Oversized tool results are truncated with a note (`MAX_TOOL_RESPONSE_CHARS`). `limit` on `get_wazuh_alerts` and `search_security_events` is capped at `MAX_ALERTS_PER_QUERY` (default 1000). The in-memory session store is capped at `MAX_SESSIONS` (1000) and `MAX_SESSIONS_PER_PRINCIPAL` (100), and stored client metadata is truncated. |
 | **Operational endpoints** | `/health`, `/ready`, `/metrics` and the API docs can be limited to monitoring hosts (`OPS_ALLOWED_IPS`, checked against the connection address, not forwarded headers); the API docs are off in production unless `API_DOCS_ENABLED=true`. |
 | **Container** | Runs as UID 1000; `compose.yml` sets a read-only root filesystem, `cap_drop: ALL` and `no-new-privileges`. The runtime image does not include pip. |
@@ -220,7 +220,7 @@ All settings are environment variables (usually via `.env`). The ones most deplo
 | `ENVIRONMENT` | `development` | `production` requires a strong `AUTH_SECRET_KEY` (unless `AUTH_MODE=none`) |
 | `AUTH_MODE` | `bearer` | `bearer`, `oauth` or `none` |
 | `AUTH_SECRET_KEY` | generated per process outside production | Token signing key; use the same value on every instance |
-| `MCP_API_KEY` / `API_KEYS` | generated per process if unset (printed only in development) | A single `wazuh_` key, or a JSON list of hashed keys with per-key scopes |
+| `MCP_API_KEY` / `API_KEYS` | generated per process if unset (read-only; printed only in development with `AUTH_MODE=bearer`) | A single `wazuh_` key, or a JSON list of hashed keys with per-key scopes |
 | `MCP_API_KEY_SCOPES` | `wazuh:read` | Space-separated scopes for `MCP_API_KEY` |
 | `OAUTH_ISSUER_URL` | derived from the request | Public HTTPS URL of the server, for `AUTH_MODE=oauth` |
 | `OAUTH_IDP_ISSUER` | — | OpenID Connect provider for OAuth sign-in (with `OAUTH_IDP_CLIENT_ID`); API-key sign-in when unset |
@@ -286,7 +286,8 @@ src/wazuh_mcp_server/
 ├── gcf_format.py      # Optional GCF response encoding
 └── api/
     ├── wazuh_client.py    # Wazuh Manager REST API client
-    └── wazuh_indexer.py   # Wazuh Indexer (OpenSearch) client
+    ├── wazuh_indexer.py   # Wazuh Indexer (OpenSearch) client
+    └── wcs.py             # Wazuh 5.x (WCS) documents to 4.x shapes
 ```
 
 ---
@@ -340,17 +341,22 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 - <img src="https://github.com/aiunmukto.png?size=48" width="24" height="24" alt=""> [@aiunmukto](https://github.com/aiunmukto) — `.env.example` (#12), an early CI workflow and the Glama registry listing
 - <img src="https://github.com/Karibusan.png?size=48" width="24" height="24" alt=""> [@Karibusan](https://github.com/Karibusan) — dependency fixes (#38)
 - <img src="https://github.com/lwsinclair.png?size=48" width="24" height="24" alt=""> [@lwsinclair](https://github.com/lwsinclair) — MseeP.ai listing (#9)
-- <img src="https://github.com/markeclaudio.png?size=48" width="24" height="24" alt=""> [@markeclaudio](https://github.com/markeclaudio) — OpenID Connect sign-in (#123), active-response guard-rails (#124, #125), session-store bounds (#126), Manager TLS verification by default (#127)
+- <img src="https://github.com/markeclaudio.png?size=48" width="24" height="24" alt=""> [@markeclaudio](https://github.com/markeclaudio) — OpenID Connect sign-in (#123), active-response guard-rails (#124, #125), session-store bounds (#126), Manager TLS verification by default (#127), operational endpoints limited to listed hosts (#141)
 - <img src="https://github.com/firstof9.png?size=48" width="24" height="24" alt=""> [@firstof9](https://github.com/firstof9) — Wazuh 5.x support: the version setting, auto-detection from the Manager and the first WCS Indexer routing (#163, carried into #164)
 - <img src="https://github.com/MilkyWay88.png?size=48" width="24" height="24" alt=""> [@MilkyWay88](https://github.com/MilkyWay88) and <img src="https://github.com/taylorwalton.png?size=48" width="24" height="24" alt=""> [@taylorwalton](https://github.com/taylorwalton) — early pull requests on configuration, logging and packaging
 
 **Ideas and feature requests**
 
 - <img src="https://github.com/matveevandrey.png?size=48" width="24" height="24" alt=""> [@matveevandrey](https://github.com/matveevandrey) — proposed `get_agent_packages`: checking the installed version of a package on an agent against an advisory (#161)
+- <img src="https://github.com/TimurSubasic.png?size=48" width="24" height="24" alt=""> [@TimurSubasic](https://github.com/TimurSubasic) — multi-cluster support through OpenSearch Cross-Cluster Search (#77)
+- <img src="https://github.com/lollko.png?size=48" width="24" height="24" alt=""> [@lollko](https://github.com/lollko) — aggregated vulnerability results for large fleets (#155), and the bug reports behind the 5.1.0 search and standalone-Manager fixes (#153, #154)
+- <img src="https://github.com/yatuk.png?size=48" width="24" height="24" alt=""> [@yatuk](https://github.com/yatuk) — rule-group filtering for alert queries (#86)
+- <img src="https://github.com/kanylbullen.png?size=48" width="24" height="24" alt=""> [@kanylbullen](https://github.com/kanylbullen) — the compact output mode request (#64), implemented in #65
+- <img src="https://github.com/andreaconsadoriw.png?size=48" width="24" height="24" alt=""> [@andreaconsadoriw](https://github.com/andreaconsadoriw) — Streamable HTTP transport and n8n client compatibility (#57, #59)
 
 **Bug reports and discussions**
 
-<img src="https://github.com/cbassonbgroup.png?size=48" width="24" height="24" alt=""> [@cbassonbgroup](https://github.com/cbassonbgroup), <img src="https://github.com/cybersentinel-06.png?size=48" width="24" height="24" alt=""> [@cybersentinel-06](https://github.com/cybersentinel-06), <img src="https://github.com/daod-arshad.png?size=48" width="24" height="24" alt=""> [@daod-arshad](https://github.com/daod-arshad), <img src="https://github.com/mamema.png?size=48" width="24" height="24" alt=""> [@mamema](https://github.com/mamema), <img src="https://github.com/marcolinux46.png?size=48" width="24" height="24" alt=""> [@marcolinux46](https://github.com/marcolinux46), <img src="https://github.com/matveevandrey.png?size=48" width="24" height="24" alt=""> [@matveevandrey](https://github.com/matveevandrey), <img src="https://github.com/punkpeye.png?size=48" width="24" height="24" alt=""> [@punkpeye](https://github.com/punkpeye), <img src="https://github.com/tonyliu9189.png?size=48" width="24" height="24" alt=""> [@tonyliu9189](https://github.com/tonyliu9189), <img src="https://github.com/Uberkarhu.png?size=48" width="24" height="24" alt=""> [@Uberkarhu](https://github.com/Uberkarhu), <img src="https://github.com/bl4ck5w4n07.png?size=48" width="24" height="24" alt=""> [@bl4ck5w4n07](https://github.com/bl4ck5w4n07), <img src="https://github.com/gnix45.png?size=48" width="24" height="24" alt=""> [@gnix45](https://github.com/gnix45), <img src="https://github.com/hackdefendr.png?size=48" width="24" height="24" alt=""> [@hackdefendr](https://github.com/hackdefendr), <img src="https://github.com/melmasry1987.png?size=48" width="24" height="24" alt=""> [@melmasry1987](https://github.com/melmasry1987), <img src="https://github.com/Vasanth120v.png?size=48" width="24" height="24" alt=""> [@Vasanth120v](https://github.com/Vasanth120v), <img src="https://github.com/wqfh.png?size=48" width="24" height="24" alt=""> [@wqfh](https://github.com/wqfh)
+<img src="https://github.com/4lexk.png?size=48" width="24" height="24" alt=""> [@4lexk](https://github.com/4lexk), <img src="https://github.com/bl4ck5w4n07.png?size=48" width="24" height="24" alt=""> [@bl4ck5w4n07](https://github.com/bl4ck5w4n07), <img src="https://github.com/cbassonbgroup.png?size=48" width="24" height="24" alt=""> [@cbassonbgroup](https://github.com/cbassonbgroup), <img src="https://github.com/cristi0204.png?size=48" width="24" height="24" alt=""> [@cristi0204](https://github.com/cristi0204), <img src="https://github.com/cybersentinel-06.png?size=48" width="24" height="24" alt=""> [@cybersentinel-06](https://github.com/cybersentinel-06), <img src="https://github.com/daod-arshad.png?size=48" width="24" height="24" alt=""> [@daod-arshad](https://github.com/daod-arshad), <img src="https://github.com/gnix45.png?size=48" width="24" height="24" alt=""> [@gnix45](https://github.com/gnix45), <img src="https://github.com/hackdefendr.png?size=48" width="24" height="24" alt=""> [@hackdefendr](https://github.com/hackdefendr), <img src="https://github.com/InteraxisCA.png?size=48" width="24" height="24" alt=""> [@InteraxisCA](https://github.com/InteraxisCA), <img src="https://github.com/Intrudr-Sec.png?size=48" width="24" height="24" alt=""> [@Intrudr-Sec](https://github.com/Intrudr-Sec), <img src="https://github.com/khangcnttspkt.png?size=48" width="24" height="24" alt=""> [@khangcnttspkt](https://github.com/khangcnttspkt), <img src="https://github.com/korsakul-wq.png?size=48" width="24" height="24" alt=""> [@korsakul-wq](https://github.com/korsakul-wq), <img src="https://github.com/mamema.png?size=48" width="24" height="24" alt=""> [@mamema](https://github.com/mamema), <img src="https://github.com/marcolinux46.png?size=48" width="24" height="24" alt=""> [@marcolinux46](https://github.com/marcolinux46), <img src="https://github.com/matveevandrey.png?size=48" width="24" height="24" alt=""> [@matveevandrey](https://github.com/matveevandrey), <img src="https://github.com/melmasry1987.png?size=48" width="24" height="24" alt=""> [@melmasry1987](https://github.com/melmasry1987), <img src="https://github.com/N0zz.png?size=48" width="24" height="24" alt=""> [@N0zz](https://github.com/N0zz), <img src="https://github.com/naudski.png?size=48" width="24" height="24" alt=""> [@naudski](https://github.com/naudski), <img src="https://github.com/nikopuf.png?size=48" width="24" height="24" alt=""> [@nikopuf](https://github.com/nikopuf), <img src="https://github.com/punkpeye.png?size=48" width="24" height="24" alt=""> [@punkpeye](https://github.com/punkpeye), <img src="https://github.com/reflectme-source.png?size=48" width="24" height="24" alt=""> [@reflectme-source](https://github.com/reflectme-source), <img src="https://github.com/siddhesh-001.png?size=48" width="24" height="24" alt=""> [@siddhesh-001](https://github.com/siddhesh-001), <img src="https://github.com/SurakshithDT.png?size=48" width="24" height="24" alt=""> [@SurakshithDT](https://github.com/SurakshithDT), <img src="https://github.com/tonyliu9189.png?size=48" width="24" height="24" alt=""> [@tonyliu9189](https://github.com/tonyliu9189), <img src="https://github.com/Uberkarhu.png?size=48" width="24" height="24" alt=""> [@Uberkarhu](https://github.com/Uberkarhu), <img src="https://github.com/Vasanth120v.png?size=48" width="24" height="24" alt=""> [@Vasanth120v](https://github.com/Vasanth120v), <img src="https://github.com/Vsg0mes.png?size=48" width="24" height="24" alt=""> [@Vsg0mes](https://github.com/Vsg0mes), <img src="https://github.com/wqfh.png?size=48" width="24" height="24" alt=""> [@wqfh](https://github.com/wqfh)
 
 **Built on and works with**
 
@@ -374,12 +380,13 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 | <img src="https://github.com/aiunmukto.png" width="40" height="40" style="border-radius: 50%"/> | [@aiunmukto](https://github.com/aiunmukto) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/andrzej-piotrowski-pl.png" width="40" height="40" style="border-radius: 50%"/> | [@andrzej-piotrowski-pl](https://github.com/andrzej-piotrowski-pl) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/blackwell-systems.png" width="40" height="40" style="border-radius: 50%"/> | [@blackwell-systems](https://github.com/blackwell-systems) | 💻 Code, 🔀 PRs |
-| <img src="https://github.com/kanylbullen.png" width="40" height="40" style="border-radius: 50%"/> | [@kanylbullen](https://github.com/kanylbullen) | 💻 Code, 🔀 PRs |
+| <img src="https://github.com/kanylbullen.png" width="40" height="40" style="border-radius: 50%"/> | [@kanylbullen](https://github.com/kanylbullen) | 💻 Code, 🐛 Issues, 🔀 PRs |
 | <img src="https://github.com/lucascruzb.png" width="40" height="40" style="border-radius: 50%"/> | [@lucascruzb](https://github.com/lucascruzb) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/lwsinclair.png" width="40" height="40" style="border-radius: 50%"/> | [@lwsinclair](https://github.com/lwsinclair) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/markeclaudio.png" width="40" height="40" style="border-radius: 50%"/> | [@markeclaudio](https://github.com/markeclaudio) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/mouse-value-add.png" width="40" height="40" style="border-radius: 50%"/> | [@mouse-value-add](https://github.com/mouse-value-add) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/SiM22.png" width="40" height="40" style="border-radius: 50%"/> | [@SiM22](https://github.com/SiM22) | 💻 Code, 🔀 PRs |
+| <img src="https://github.com/firstof9.png" width="40" height="40" style="border-radius: 50%"/> | [@firstof9](https://github.com/firstof9) | 💻 Code, 🔀 PRs |
 | <img src="https://github.com/DrRSatzteil.png" width="40" height="40" style="border-radius: 50%"/> | [@DrRSatzteil](https://github.com/DrRSatzteil) | 🔀 PRs |
 | <img src="https://github.com/MilkyWay88.png" width="40" height="40" style="border-radius: 50%"/> | [@MilkyWay88](https://github.com/MilkyWay88) | 🔀 PRs |
 | <img src="https://github.com/taylorwalton.png" width="40" height="40" style="border-radius: 50%"/> | [@taylorwalton](https://github.com/taylorwalton) | 🔀 PRs |
@@ -392,6 +399,23 @@ Thanks to everyone who has contributed code, reviews, bug reports and design fee
 | <img src="https://github.com/punkpeye.png" width="40" height="40" style="border-radius: 50%"/> | [@punkpeye](https://github.com/punkpeye) | 🐛 Issues |
 | <img src="https://github.com/tonyliu9189.png" width="40" height="40" style="border-radius: 50%"/> | [@tonyliu9189](https://github.com/tonyliu9189) | 🐛 Issues |
 | <img src="https://github.com/Uberkarhu.png" width="40" height="40" style="border-radius: 50%"/> | [@Uberkarhu](https://github.com/Uberkarhu) | 🐛 Issues |
+| <img src="https://github.com/4lexk.png" width="40" height="40" style="border-radius: 50%"/> | [@4lexk](https://github.com/4lexk) | 🐛 Issues |
+| <img src="https://github.com/andreaconsadoriw.png" width="40" height="40" style="border-radius: 50%"/> | [@andreaconsadoriw](https://github.com/andreaconsadoriw) | 🐛 Issues |
+| <img src="https://github.com/cristi0204.png" width="40" height="40" style="border-radius: 50%"/> | [@cristi0204](https://github.com/cristi0204) | 🐛 Issues |
+| <img src="https://github.com/InteraxisCA.png" width="40" height="40" style="border-radius: 50%"/> | [@InteraxisCA](https://github.com/InteraxisCA) | 🐛 Issues |
+| <img src="https://github.com/Intrudr-Sec.png" width="40" height="40" style="border-radius: 50%"/> | [@Intrudr-Sec](https://github.com/Intrudr-Sec) | 🐛 Issues |
+| <img src="https://github.com/khangcnttspkt.png" width="40" height="40" style="border-radius: 50%"/> | [@khangcnttspkt](https://github.com/khangcnttspkt) | 🐛 Issues |
+| <img src="https://github.com/korsakul-wq.png" width="40" height="40" style="border-radius: 50%"/> | [@korsakul-wq](https://github.com/korsakul-wq) | 🐛 Issues |
+| <img src="https://github.com/lollko.png" width="40" height="40" style="border-radius: 50%"/> | [@lollko](https://github.com/lollko) | 🐛 Issues |
+| <img src="https://github.com/N0zz.png" width="40" height="40" style="border-radius: 50%"/> | [@N0zz](https://github.com/N0zz) | 🐛 Issues |
+| <img src="https://github.com/naudski.png" width="40" height="40" style="border-radius: 50%"/> | [@naudski](https://github.com/naudski) | 🐛 Issues |
+| <img src="https://github.com/nikopuf.png" width="40" height="40" style="border-radius: 50%"/> | [@nikopuf](https://github.com/nikopuf) | 🐛 Issues |
+| <img src="https://github.com/reflectme-source.png" width="40" height="40" style="border-radius: 50%"/> | [@reflectme-source](https://github.com/reflectme-source) | 🐛 Issues |
+| <img src="https://github.com/siddhesh-001.png" width="40" height="40" style="border-radius: 50%"/> | [@siddhesh-001](https://github.com/siddhesh-001) | 🐛 Issues |
+| <img src="https://github.com/SurakshithDT.png" width="40" height="40" style="border-radius: 50%"/> | [@SurakshithDT](https://github.com/SurakshithDT) | 🐛 Issues |
+| <img src="https://github.com/TimurSubasic.png" width="40" height="40" style="border-radius: 50%"/> | [@TimurSubasic](https://github.com/TimurSubasic) | 🐛 Issues |
+| <img src="https://github.com/Vsg0mes.png" width="40" height="40" style="border-radius: 50%"/> | [@Vsg0mes](https://github.com/Vsg0mes) | 🐛 Issues |
+| <img src="https://github.com/yatuk.png" width="40" height="40" style="border-radius: 50%"/> | [@yatuk](https://github.com/yatuk) | 🐛 Issues |
 | <img src="https://github.com/bl4ck5w4n07.png" width="40" height="40" style="border-radius: 50%"/> | [@bl4ck5w4n07](https://github.com/bl4ck5w4n07) | 💬 Discussions |
 | <img src="https://github.com/gnix45.png" width="40" height="40" style="border-radius: 50%"/> | [@gnix45](https://github.com/gnix45) | 💬 Discussions |
 | <img src="https://github.com/hackdefendr.png" width="40" height="40" style="border-radius: 50%"/> | [@hackdefendr](https://github.com/hackdefendr) | 💬 Discussions |

@@ -66,7 +66,6 @@ findings. On 5.x the tools read the Indexer instead and return the same response
 | FIM "deleted" evidence | FIM alerts in `wazuh-alerts-*` | FIM events in `wazuh-events-v5*` (`event.dataset: wazuh.fim`) |
 | Vulnerabilities | `wazuh-states-vulnerabilities-*` | `wazuh-states-vulnerabilities`; agent fields under `wazuh.agent` |
 | Processes, ports, packages | `GET /syscollector/{agent_id}/*` | `wazuh-states-inventory-processes`, `-ports`, `-packages` |
-| FIM file state | `GET /syscheck/{agent_id}` | `wazuh-states-fim-files` |
 | SCA | `GET /sca/{agent_id}`, `/sca/{agent_id}/checks/{policy_id}` | `wazuh-states-sca`, aggregated per policy |
 | Rules summary | `GET /rules` | `wazuh-threatintel-rules` |
 | Manager logs | `GET /manager/logs` | `GET /cluster/{node_id}/logs` |
@@ -193,7 +192,7 @@ the generic `wazuh_active_response` tool refuses both commands.
 
 ## Indexer indices used
 
-From `src/wazuh_mcp_server/api/wazuh_indexer.py`. All access is `POST <index>/_search`.
+From `src/wazuh_mcp_server/api/wazuh_indexer.py`. Queries are `POST <index>/_search`; `/ready` also calls `GET /_cluster/health`.
 
 | Index pattern | Used for |
 |---|---|
@@ -208,7 +207,6 @@ On Wazuh 5.x:
 | `wazuh-events-v5*` | FIM "deleted" evidence for `wazuh_check_file_quarantine` |
 | `wazuh-states-vulnerabilities` | Vulnerability tools |
 | `wazuh-states-inventory-processes`, `-ports`, `-packages` | `get_agent_processes`, `get_agent_ports`, `get_agent_packages`, `wazuh_check_process` |
-| `wazuh-states-fim-files` | FIM state |
 | `wazuh-states-sca` | SCA, compliance and ISO 27001 tools |
 | `wazuh-threatintel-rules` | `get_wazuh_rules_summary` |
 
@@ -217,8 +215,8 @@ schema change, and a `-*` pattern would also match the old index during the rebu
 
 With `ccs_prefix` set on a cluster in `clusters.json`, the pattern becomes
 `<prefix>:wazuh-alerts-*` for OpenSearch Cross-Cluster Search (`*` targets all remotes), and the
-same prefix is added to the 5.x names. The Indexer account needs search access to these patterns
-only.
+same prefix is added to the 5.x names. The Indexer account needs search access to these patterns,
+and `cluster:monitor/health` for the `/ready` probe.
 
 ## Configuration
 

@@ -72,7 +72,10 @@ VALID_ISO27001_CONTROLS = {
 
 # Regex patterns for parameter validation
 AGENT_ID_PATTERN = re.compile(r"^[0-9]{1,5}$")  # Wazuh agent IDs: 0 (manager) through 99999
-RULE_ID_PATTERN = re.compile(r"^[0-9]{1,6}$")  # Rule IDs are numeric
+# 4.x rule IDs are numeric; 5.x rule IDs (wazuh.rule.id) are UUIDs
+RULE_ID_PATTERN = re.compile(
+    r"^(?:[0-9]{1,6}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+)
 ISO_TIMESTAMP_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$")
 # OpenSearch/Elasticsearch date math, e.g. "now", "now-24h", "now-7d/d", "now-1h-30m".
 # These pass straight through to the indexer range query, which evaluates them natively.
@@ -161,7 +164,9 @@ def validate_rule_id(value: Any, required: bool = False, param_name: str = "rule
 
     if not RULE_ID_PATTERN.match(rule_id):
         raise ToolValidationError(
-            param_name, f"invalid format '{rule_id}'", "Rule ID should be a 1-6 digit number (e.g., '5402', '100002')"
+            param_name,
+            f"invalid format '{rule_id}'",
+            "Rule ID should be a 1-6 digit number (e.g., '5402') or, on Wazuh 5.x, a UUID",
         )
 
     return rule_id

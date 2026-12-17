@@ -101,7 +101,7 @@ Toolsets: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `comp
 
 ## Measure it: tool-selection eval
 
-`evals/tool_selection.py` runs 25 SOC scenarios against any OpenAI-compatible endpoint and scores the model's first tool call — right tool, arguments valid against the schema, expected values, and no write tool on two prompt-injection cases. Tools are never executed and no Wazuh is needed.
+`evals/tool_selection.py` runs 26 SOC scenarios against any OpenAI-compatible endpoint and scores the model's first tool call — right tool, arguments valid against the schema, expected values, and no write tool on two prompt-injection cases. Tools are never executed and no Wazuh is needed.
 
 ```bash
 pip install -e .

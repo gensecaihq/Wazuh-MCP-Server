@@ -194,7 +194,7 @@ Returns the syscollector process inventory for one agent.
 ### Notes
 
 - Syscollector is a periodic inventory, not a live process list. Each record's `scan.time` shows when it was collected.
-- The syscollector module must be enabled on the agent. The Manager API response is returned unchanged.
+- The syscollector module must be enabled on the agent. On 4.x the Manager API response is returned unchanged. On 5.x the records are built from `wazuh-states-inventory-processes` with the same field names where 5.0 has the data (no `euser`, `vm_size` or `resident`).
 
 ### Example
 
@@ -252,7 +252,7 @@ Returns the syscollector network-port inventory for one agent.
 
 ### Notes
 
-- Like processes, ports come from the periodic syscollector inventory. The Manager API response is returned unchanged.
+- Like processes, ports come from the periodic syscollector inventory. On 4.x the Manager API response is returned unchanged; on 5.x the records are built from `wazuh-states-inventory-ports` in the same shape.
 
 ### Example
 

@@ -11,7 +11,7 @@ Supported Wazuh versions: 4.8.0 – 4.14.11 and 5.0.0. Where a tool behaves diff
 | Page | Toolset(s) | Tools |
 |------|-----------|-------|
 | [Alerts](alerts.md) | `alerts` | 5 |
-| [Agents](agents.md) | `agents` | 6 |
+| [Agents](agents.md) | `agents` | 7 |
 | [Vulnerabilities](vulnerabilities.md) | `vulnerabilities` | 3 |
 | [Security analysis](security-analysis.md) | `analysis`, `web_search` | 6 |
 | [Compliance and reporting](compliance-reporting.md) | `compliance` | 6 |
@@ -83,7 +83,7 @@ Scope `read` means the tool needs the `wazuh:read` scope; `write` means it needs
 | `wazuh_firewall_allow` | write | Manager API (active response) | [active-response](active-response.md#wazuh_firewall_allow) |
 | `wazuh_host_allow` | write | Manager API (active response) | [active-response](active-response.md#wazuh_host_allow) |
 
-The data sources above are for Wazuh 4.x. On 5.x, processes, ports, packages, SCA, FIM and the ruleset are read from the Indexer; manager logs, statistics and restart use the `/cluster/{node_id}/*` endpoints; `get_wazuh_weekly_stats`, the active-response action and rollback tools and three verification tools (`wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_user_status`) return an error. [Wazuh 5.x](../../WAZUH_COMPATIBILITY.md#wazuh-5x) has the full table.
+The data sources above are for Wazuh 4.x. On 5.x, processes, ports, packages, SCA, FIM and the ruleset are read from the Indexer; manager logs and statistics use `/cluster/{node_id}/logs` and `/daemons/stats`, and a Manager restart `PUT /cluster/restart` (agent restarts are unchanged); `get_wazuh_weekly_stats`, the active-response action and rollback tools and three verification tools (`wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_user_status`) return an error. [Wazuh 5.x](../../WAZUH_COMPATIBILITY.md#wazuh-5x) has the full table.
 
 ## Calling a tool
 
@@ -122,7 +122,7 @@ The examples on the other pages show the text content only, with the JSON pretty
 
 - **Agent IDs** are 1 to 5 digits and are zero-padded to Wazuh's three-digit form before use, so `"1"`, `"001"` and `"0001"` all mean agent `001`.
 - **Integers** (`limit`, `process_id`, and similar) must be whole numbers inside the documented range. Numeric strings such as `"50"` are accepted; booleans and fractional values are refused.
-- **Booleans** accept `true`/`false` and the strings `"true"`, `"false"`, `"1"`, `"0"`, `"yes"`, `"no"`, `"on"`, `"off"`.
+- **Booleans** accept `true`/`false` and the strings `"true"`, `"false"`, `"1"`, `"0"`, `"yes"`, `"no"`, `"on"`, `"off"`. The `confirm` argument of write tools accepts only `true`, `"true"`, `"1"`, `"yes"` and `"y"`.
 - **`time_range`** values `1d` and `24h` are equivalent.
 - **Timestamps** (`timestamp_start`, `timestamp_end`) accept ISO 8601 (`2026-09-24` or `2026-09-24T09:00:00Z`) or OpenSearch date math (`now`, `now-24h`, `now-7d/d`).
 - **Free-text queries** are limited to 500 characters and may not contain `<script`, `javascript:`, `; drop`, `; delete` or `--`.
@@ -148,7 +148,7 @@ Because refusals are tool results, the connected model sees the reason and the s
 Invalid parameter 'time_range': invalid value '2h'. Use one of: 12h, 1d, 1h, 24h, 30d, 6h, 7d
 ```
 
-When the Indexer is not configured, Indexer-backed tools return the message below (`get_wazuh_alerts` uses a variant whose first line reads "Alerts are stored in the Wazuh Indexer and require WAZUH_INDEXER_HOST to be set."):
+When the Indexer is not configured, Indexer-backed tools return the message below (`get_wazuh_alerts` uses a variant that explains alerts are stored in the Indexer and has no `/vulnerability` note; on Wazuh 5.x, the inventory, SCA, ruleset and FIM tools say "Wazuh 5.x serves … from the Wazuh Indexer only" instead):
 
 ```text
 Wazuh Indexer not configured. Alert and vulnerability tools require the Wazuh Indexer.
@@ -166,7 +166,7 @@ Note: The /vulnerability API was removed in Wazuh 4.8.0. Vulnerability data must
 
 - **Compact mode.** `get_wazuh_alerts`, `search_security_events`, `get_wazuh_vulnerabilities` and `get_wazuh_critical_vulnerabilities` take a `compact` flag (default `true`). Compact output keeps only the essential fields of each record and is serialized without indentation; `compact: false` returns full documents with two-space indentation. The fields kept are listed on each tool's page.
 - **Truncation warning.** The same four tools add a top-level `_warning` when `total_affected_items` is greater than or equal to `limit`, meaning more records matched than were returned.
-- **Sampling.** Summary tools that group alerts in the server (`get_wazuh_alert_summary`, `analyze_alert_patterns`, `get_top_security_threats`, and others) work on a bounded sample of the newest matching alerts. They always report the true match count and set `truncated: true` when the sample is smaller. `get_alerts_aggregated` uses Indexer aggregations and has no sampling limit.
+- **Sampling.** Summary tools that group alerts in the server (`get_wazuh_alert_summary`, `analyze_alert_patterns`, `get_top_security_threats`, and others) work on a bounded sample of the newest matching alerts. They report the true match count and set `truncated: true` when the sample is smaller; `get_iso27001_alerts` and `get_iso27001_dashboard` also sample (500 alerts) but report neither. `get_alerts_aggregated` uses Indexer aggregations and has no sampling limit.
 - **Size cap.** A result longer than `MAX_TOOL_RESPONSE_CHARS` characters (default 1,000,000) is cut at that length and ends with `[Truncated: the result exceeded N characters. Narrow the query (smaller limit, shorter time range, compact=true) for complete data.]`.
 - **Redaction.** Before a result is returned, text matching `password=`, `passwd=`, `pwd=`, `api_key=`, `secret=`, `token=` (with `=` or `:`) or `Authorization:` is replaced with `[REDACTED]`. This applies to every tool.
 - **GCF.** With `RESPONSE_FORMAT=gcf` (and the optional `gcf-python` package installed), the four record-list tools above encode their JSON body in Graph Compact Format instead of JSON. The encoding is lossless. If the package is missing or encoding fails, the server logs a warning and returns JSON. All other tools always return JSON.

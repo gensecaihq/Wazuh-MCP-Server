@@ -111,7 +111,7 @@ None.
 
 ### Notes
 
-- When clustering is disabled, the result is `"cluster": "disabled"` with the standalone Manager's `name` (hostname), `version` and `type` in `affected_items`, as far as the API user may read them. An enabled cluster that is not running is still an `isError` result.
+- When clustering is disabled, the result is `"cluster": "disabled"` with the standalone Manager's `name` (hostname), `version` and `type` in `affected_items`, as far as the API user may read them. On Wazuh 5.x, which removed `GET /manager/info`, only `name` is returned. An enabled cluster that is not running is still an `isError` result.
 
 ### Example
 
@@ -340,7 +340,7 @@ Connection Validation:
 
 ## list_wazuh_clusters
 
-Lists the configured Wazuh clusters and the default cluster used when a call has no `cluster_id`. This tool exists only in multi-cluster mode, that is when a clusters file is loaded (see [MULTI_CLUSTER.md](../MULTI_CLUSTER.md)); it is not part of the 55-tool single-cluster catalogue.
+Lists the configured Wazuh clusters and the default cluster used when a call has no `cluster_id`. This tool exists only in multi-cluster mode, that is when a clusters file is loaded (see [MULTI_CLUSTER.md](../MULTI_CLUSTER.md)); it is not part of the 56-tool single-cluster catalogue.
 
 - **Scope:** `wazuh:read`
 - **Toolset:** `system`

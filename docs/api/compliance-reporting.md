@@ -33,7 +33,7 @@ The ISO tools cover 14 of the 93 Annex A controls. Each mapped control has one W
 | A.8.8 | Management of technical vulnerabilities | vulnerabilities | 4 | Vulnerability counts by severity |
 | A.8.9 | Configuration management | sca | 3 | SCA policies matching `cis`, `hardening`, `benchmark`, `configuration` |
 | A.8.12 | Data leakage prevention | alerts | 2 | Rule groups `syscheck`, `fim`, `data_exfiltration` |
-| A.8.15 | Logging | stats | 3 | analysisd events decoded (`GET /manager/stats/analysisd`) |
+| A.8.15 | Logging | stats | 3 | analysisd events decoded (`GET /manager/stats/analysisd`; on 5.x `router.events.processed` from `GET /cluster/{node_id}/daemons/stats`) |
 | A.8.16 | Monitoring activities | alerts | 3 | All alerts |
 | A.8.20 | Networks security | alerts | 2 | Rule groups `firewall`, `network`, `ids`, `iptables` |
 | A.8.22 | Segregation of networks | agents | 1 | Active agent count |

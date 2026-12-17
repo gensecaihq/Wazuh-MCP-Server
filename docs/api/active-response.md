@@ -60,7 +60,7 @@ Isolate Host Result:
 
 Confirm the outcome with the matching [verification tool](#verification-tools), or on the host.
 
-- If no agent was affected (agent disconnected, unknown ID), the call returns an `isError` result that starts `Active response command affected 0 agents` and includes the per-agent error codes reported by the Manager.
+- If no agent was affected (agent disconnected, unknown ID), the call returns an `isError` result that starts `Tool execution failed: Active response command affected 0 agents` and includes the per-agent error codes reported by the Manager.
 - If some agents were affected and others failed, the call succeeds; `failed_items` lists the failures.
 
 **Scripts on the agent.** `firewall-drop`, `host-deny`, `disable-account` and `restart-wazuh` are standard Wazuh active-response scripts. `host-isolation`, `kill-process`, `quarantine` and `enable-account` are not shipped with Wazuh: the tools that use them (`wazuh_isolate_host`, `wazuh_kill_process`, `wazuh_quarantine_file`, `wazuh_enable_user`, `wazuh_unisolate_host`, `wazuh_restore_file`) require operator-deployed scripts with those names on the target agents. Without them, Wazuh still reports the command as dispatched.

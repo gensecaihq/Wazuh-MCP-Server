@@ -584,8 +584,16 @@ class TestAgentPackages:
         assert backend.requests[-1][2] == {"name": "bash", "limit": "100", "architecture": "amd64"}
 
     @pytest.mark.asyncio
+    async def test_v5_unknown_agent_is_an_error(self, monkeypatch):
+        backend = Backend(manager={"/agents": (200, {"affected_items": []})})
+        error, text = await call(
+            monkeypatch, backend, "get_agent_packages", {"agent_id": "999", "package_name": "bash"}
+        )
+        assert error and "Agent 999 not found" in text
+
+    @pytest.mark.asyncio
     async def test_not_found(self, monkeypatch):
-        backend = Backend()
+        backend = Backend(manager={"/agents": (200, {"affected_items": [{"id": "008"}]})})
         error, text = await call(
             monkeypatch, backend, "get_agent_packages", {"agent_id": "008", "package_name": "Bash"}
         )
@@ -705,3 +713,20 @@ class TestSeverityBands:
             {"host": {"network": {"egress": {"queue": 1}, "ingress": {"queue": 2}}}, "file": {"inode": 77}}
         )
         assert (item["tx_queue"], item["rx_queue"], item["inode"]) == (1, 2, 77)
+
+
+class TestRuleIdOn5x:
+    @pytest.mark.asyncio
+    async def test_uuid_rule_id_filters_findings(self, monkeypatch):
+        backend = Backend(indexer={wcs.FINDINGS_INDEX: EMPTY_HITS})
+        rule = "8784f095-729a-5912-9315-119722b444ed"
+        error, text = await call(monkeypatch, backend, "get_wazuh_alerts", {"rule_id": rule})
+        assert not error, text
+        assert {"term": {"wazuh.rule.id": rule}} in backend.searches[0][1]["query"]["bool"]["must"]
+
+    @pytest.mark.parametrize("bad", ["8784f095", "1234567", "abc", "8784f095-729a-5912-9315-119722b444ed; x"])
+    def test_other_formats_are_refused(self, bad):
+        from wazuh_mcp_server.security import ToolValidationError, validate_rule_id
+
+        with pytest.raises(ToolValidationError):
+            validate_rule_id(bad)

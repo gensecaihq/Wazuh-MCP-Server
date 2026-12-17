@@ -46,7 +46,7 @@ To run the server directly:
 python -m wazuh_mcp_server
 ```
 
-Outside `ENVIRONMENT=production`, a missing `AUTH_SECRET_KEY` or `MCP_API_KEY` is generated per process and the API key is printed at startup. For work that does not need authentication, `AUTH_MODE=none` serves read-only tools without a token.
+Outside `ENVIRONMENT=production`, a missing `AUTH_SECRET_KEY` or `MCP_API_KEY` is generated per process, and in bearer mode the (read-only) API key is printed at startup. For work that does not need authentication, `AUTH_MODE=none` serves read-only tools without a token.
 
 For a container build, `compose.dev.yml` mounts `./src` read-only and runs with `ENVIRONMENT=development` and `LOG_LEVEL=DEBUG`. It does not auto-reload; restart the container after editing:
 
@@ -67,7 +67,7 @@ Wazuh-MCP-Server/
 │   ├── oauth.py            # OAuth 2.0 authorization server (PKCE, API-key sign-in)
 │   ├── oidc.py             # OpenID Connect sign-in at an external identity provider
 │   ├── config.py           # Environment configuration and startup validation
-│   ├── security.py         # Rate limiting, CORS, input validation, log redaction
+│   ├── security.py         # Rate limiting, request and input validation, log redaction
 │   ├── clusters.py         # Multi-cluster registry and Cross-Cluster Search routing
 │   ├── session_store.py    # In-memory and Redis session storage
 │   ├── resilience.py       # Circuit breakers, retries, graceful shutdown
@@ -198,8 +198,8 @@ Versions follow [Semantic Versioning](https://semver.org/). The current release 
 2. Tag and push:
 
    ```bash
-   git tag v4.3.1
-   git push origin v4.3.1
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
    ```
 
 On a `v*.*.*` tag:

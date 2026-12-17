@@ -58,6 +58,14 @@ _FIM_ACTIONS_4X = {v: k for k, v in FIM_ACTIONS.items()}
 _COMPLIANCE_KEYS = ("pci_dss", "gdpr", "hipaa", "nist_800_53", "tsc")
 
 
+def engine_counter(daemon_stats: Dict[str, Any], name: str) -> int:
+    """A counter from a 5.x engine daemon's stats ({"global": [{"name", "value"}, ...]}), else 0."""
+    for metric in daemon_stats.get("global") or []:
+        if isinstance(metric, dict) and metric.get("name") == name and isinstance(metric.get("value"), int):
+            return metric["value"]
+    return 0
+
+
 def severities_at_or_above(min_level: int) -> List[str]:
     """Severity names whose 4.x levels reach `min_level` (a 4.x "level >= N" filter)."""
     return [name for name, level in SEVERITY_LEVELS.items() if level >= min_level]
