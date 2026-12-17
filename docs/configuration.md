@@ -191,7 +191,7 @@ The check uses the address of the TCP connection, never `X-Forwarded-For` or `X-
 - **Behind a reverse proxy,** requests arrive from the proxy's address, or, when the server runs in Docker and the proxy on the same host, from the Docker network gateway (for example `172.18.0.1`). Listing that address lets every client of the proxy through, so filter these paths at the proxy by client address, and use `OPS_ALLOWED_IPS` to stop anything that bypasses the proxy (other hosts reaching the container port directly).
 - **A proxy that connects over loopback** (server outside Docker, or in the host network namespace) is the one case where uvicorn uses `X-Forwarded-For`, taking the right-most address its proxy did not add. That proxy must set the header itself (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` or `$remote_addr`). A proxy that passes the client's own header through unchanged lets any client claim a listed address, and one that sends no header makes every request look like loopback, which `/health` always accepts.
 - **Prometheus or a load balancer** that calls the server directly: list its address.
-- **Checks run on the Docker host** (`curl http://localhost:3000/ready`, `deploy.py`, `deploy-production.sh`) reach the container from the Docker network gateway, not from loopback. List the gateway, or run them inside the container: `docker compose exec wazuh-main-server curl -s http://localhost:3000/ready`.
+- **Checks run on the Docker host** (`curl http://localhost:3000/ready`, `deploy.py`) reach the container from the Docker network gateway, not from loopback. List the gateway, or run them inside the container: `docker compose exec wazuh-main-server curl -s http://localhost:3000/ready`.
 
 ## Sessions
 

@@ -41,8 +41,6 @@ python deploy.py cleanup    # docker compose down --volumes --remove-orphans
 4. Builds with `--pull`, starts with `--wait`, and runs health checks.
 5. Prints the API key and a `curl` command for `/auth/token`.
 
-`install.sh` and `deploy-production.sh` are deprecated and target an old version. Use `docker compose` or `deploy.py`.
-
 ### Published image
 
 Release builds are pushed to `ghcr.io/gensecaihq/wazuh-mcp-server`, tagged `<version>` (for example `5.1.1`), `<major>.<minor>` and `v<version>`. Builds from `main` are also tagged `latest`. The image runs as UID 1000 and defaults to `ENVIRONMENT=production`.

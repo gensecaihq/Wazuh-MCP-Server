@@ -83,7 +83,7 @@ Then point Open WebUI (or LibreChat) at `http://localhost:11434` and add the MCP
 
 ## Trim the tool catalogue
 
-Every request carries every tool definition (~6.6k tokens for all 55). Measured with the eval below on qwen3.5:9b (Ollama, Apple M5, temperature 0):
+Every request carries every tool definition (~6.6k tokens for the 55 tools of 5.1.1; `get_agent_packages` adds a little). Measured on 5.1.1 with the eval below on qwen3.5:9b (Ollama, Apple M5, temperature 0):
 
 | Catalogue | Tokens | Scenarios passed | Median response |
 |---|---|---|---|
