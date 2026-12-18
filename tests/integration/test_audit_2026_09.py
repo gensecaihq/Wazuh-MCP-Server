@@ -335,11 +335,12 @@ class TestWazuhApiSemantics:
         assert seen == {"agent_id": "001", "path": "/tmp/evil", "kind": "deleted"}
 
     @pytest.mark.asyncio
-    async def test_quarantine_fallback_refuses_q_operators(self):
+    @pytest.mark.parametrize("path", ["/tmp/x,type=deleted", "/opt/notepad++/x.ini", "/srv/AT&T/x"])
+    async def test_quarantine_fallback_refuses_q_operators(self, path):
         client = _client()
         client._indexer_client = None
         with pytest.raises(ValueError, match="Indexer"):
-            await client.check_file_quarantine("001", "/tmp/x,type=deleted")
+            await client.check_file_quarantine("001", path)
 
     @pytest.mark.asyncio
     async def test_rules_summary_counts_every_page(self):

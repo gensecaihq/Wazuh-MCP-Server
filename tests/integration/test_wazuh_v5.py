@@ -839,6 +839,60 @@ class TestAgentPackages:
         assert backend.requests[-1][2] == {"name": "bash", "limit": "100", "architecture": "amd64"}
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "name, term",
+        [
+            ("QEMU guest agent (x64)", "QEMU guest agent (x64)"),
+            (
+                "Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.38.33135",
+                "Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.38.33135",
+            ),
+            ("Microsoft Windows Desktop Runtime - 8.0.11 (x64)", "Microsoft Windows Desktop Runtime - 8.0.11 (x64)"),
+            ("AT&T Global Network Client", "T Global Network Client"),
+            ("Adobe Acrobat® Reader", "Adobe Acrobat® Reader"),
+        ],
+    )
+    async def test_v4_name_the_name_filter_refuses_goes_through_search(self, monkeypatch, name, term):
+        """#172: 4.x answers HTTP 400 to `name` values outside [\\w,-.+\\s:]."""
+        item = {"name": name, "version": "1.0", "architecture": "x86_64", "format": "win"}
+        backend = Backend(
+            api_version="v4.14.11",
+            manager={
+                "/syscollector/001/packages": (
+                    200,
+                    {"affected_items": [item, {**item, "name": name + " Update"}], "total_affected_items": 2},
+                )
+            },
+        )
+        error, text = await call(monkeypatch, backend, "get_agent_packages", {"agent_id": "001", "package_name": name})
+        assert not error, text
+        data = payload(text)["data"]
+        assert data["status"] == "installed" and data["packages"] == [item]
+        params = backend.requests[-1][2]
+        assert "name" not in params and params["search"] == term and params["offset"] == "0"
+
+    @pytest.mark.asyncio
+    async def test_v4_search_reads_every_page(self, monkeypatch):
+        name = "QEMU guest agent (x64)"
+        backend = Backend(api_version="v4.14.11")
+        handle = backend._handle
+
+        def paged(request):
+            if request.url.path != "/syscollector/001/packages":
+                return handle(request)
+            backend.requests.append((request.method, request.url.path, dict(request.url.params)))
+            offset = int(request.url.params["offset"])
+            other = {"name": "QEMU guest agent tools", "version": "1"}
+            items = [other] * 500 if offset == 0 else [{"name": name, "version": "2"}]
+            return httpx.Response(200, json={"data": {"affected_items": items, "total_affected_items": 501}})
+
+        backend.client.client = httpx.AsyncClient(transport=httpx.MockTransport(paged))
+        error, text = await call(monkeypatch, backend, "get_agent_packages", {"agent_id": "001", "package_name": name})
+        assert not error, text
+        assert payload(text)["data"]["packages"] == [{"name": name, "version": "2"}]
+        assert [p["offset"] for _, path, p in backend.requests if path.endswith("/packages")] == ["0", "500"]
+
+    @pytest.mark.asyncio
     async def test_v5_unknown_agent_is_an_error(self, monkeypatch):
         backend = Backend(manager={"/agents": (200, {"affected_items": []})})
         error, text = await call(

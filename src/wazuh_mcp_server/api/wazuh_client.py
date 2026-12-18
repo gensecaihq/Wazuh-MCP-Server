@@ -195,6 +195,15 @@ VERSION_PROBE_RETRY_SECONDS = 60
 # GET /agents fields that Wazuh 5.0 dropped. Selecting one there fails with error 1724 (HTTP 400).
 V4_ONLY_AGENT_FIELDS = frozenset({"node_name", "configSum", "mergedSum"})
 
+# Wazuh 4.x checks the `name` filter of GET /syscollector/{id}/packages against this pattern
+# (api/api/validator.py, _alphanumeric_param) and answers HTTP 400 otherwise, so a name like
+# "QEMU guest agent (x64)" can't be sent as `name` (#172).
+V4_PACKAGE_NAME_FILTER = re.compile(r"[\w,\-.+\s:]+")
+# Characters the 4.x `search` parameter refuses (_search_param).
+V4_SEARCH_FORBIDDEN = re.compile(r"[;|&^*>]+")
+V4_PACKAGES_PAGE = 500
+V4_PACKAGES_MAX = 10_000
+
 
 def _major_version(api_version: Any) -> Optional[int]:
     """Major version from GET /'s api_version ("4.14.11", "v5.0.0"), None if unreadable."""
@@ -1211,10 +1220,7 @@ class WazuhClient:
                 if not (known.get("data") or {}).get("affected_items"):
                     raise ValueError(f"Agent {agent_id} not found")
         else:
-            params: Dict[str, Any] = {"name": package_name, "limit": 100}
-            if architecture:
-                params["architecture"] = architecture
-            result = await self._request("GET", f"/syscollector/{agent_id}/packages", params=params)
+            result = await self._v4_packages(agent_id, package_name, architecture)
         packages = [
             p
             for p in (result.get("data", {}).get("affected_items") or [])
@@ -1244,6 +1250,38 @@ class WazuhClient:
                 ),
             }
         }
+
+    async def _v4_packages(self, agent_id: str, package_name: str, architecture: Optional[str]) -> Dict[str, Any]:
+        """Packages that may match `package_name` on a 4.x Manager; the caller matches exactly.
+
+        A name the `name` filter accepts is sent as is. Any other (parentheses, &, ®, ...) goes
+        through `search` (a substring match over all fields) with its longest run that `search`
+        accepts, every page of it read.
+        """
+        path = f"/syscollector/{agent_id}/packages"
+        params: Dict[str, Any] = {}
+        if architecture:
+            params["architecture"] = architecture
+        if V4_PACKAGE_NAME_FILTER.fullmatch(package_name):
+            return await self._request("GET", path, params={**params, "name": package_name, "limit": 100})
+
+        # A leading "-" would make it a negated search.
+        term = max(V4_SEARCH_FORBIDDEN.split(package_name), key=len).strip().lstrip("-").strip()
+        if term:
+            params["search"] = term
+        items: List[Dict[str, Any]] = []
+        while True:
+            page = await self._request("GET", path, params={**params, "limit": V4_PACKAGES_PAGE, "offset": len(items)})
+            data = page.get("data") or {}
+            batch = data.get("affected_items") or []
+            items.extend(batch)
+            total = data.get("total_affected_items") or 0
+            if not batch or len(items) >= total:
+                break
+            if len(items) >= V4_PACKAGES_MAX:
+                logger.warning("Package search on agent %s stopped at %d of %d items", agent_id, len(items), total)
+                break
+        return {"data": {"affected_items": items, "total_affected_items": len(items)}}
 
     async def get_agent_configuration(self, agent_id: str) -> Dict[str, Any]:
         """Get agent configuration by fetching agent info and its group config."""
@@ -3342,12 +3380,12 @@ class WazuhClient:
             }
 
         # Without the Indexer, only presence in the FIM database is knowable. The path goes into
-        # Wazuh's q filter, where , ; ( ) are operators — refuse them rather than let a path
-        # widen the query to other files.
+        # Wazuh's q filter, where , ; ( ) are operators and a value ends at + or & — refuse them
+        # rather than let a path widen the query or match a shorter path.
         if await self.is_v5():
             self._require_indexer_v5("FIM data")
-        if any(c in file_path for c in ",;()"):
-            raise ValueError("file_path contains , ; ( or ) — checking it needs the Indexer (WAZUH_INDEXER_HOST)")
+        if any(c in file_path for c in ",;()+&"):
+            raise ValueError("file_path contains , ; ( ) + or & — checking it needs the Indexer (WAZUH_INDEXER_HOST)")
         result = await self._request("GET", f"/syscheck/{agent_id}", params={"q": f"file={file_path}"})
         present = bool(result.get("data", {}).get("affected_items", []))
         return {
