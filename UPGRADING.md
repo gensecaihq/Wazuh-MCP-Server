@@ -1,6 +1,6 @@
 # Upgrading
 
-## Upgrading to the next release
+## Upgrading to 5.2.0
 
 Adds Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. A new read tool, `get_agent_packages` (agents toolset), brings the catalogue to 56 tools. No configuration changes are required: the server reads the Wazuh version from the Manager.
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-18
+
+Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. No configuration changes are required. Active response on 5.x is opt-in. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-520) before upgrading.
+
 ### Added
 - **Wazuh 5.0 support.** The server reads the Wazuh version from the Manager (`GET /`) and, on 5.x, queries the 5.0 data model: alerts come from the WCS findings (`wazuh-findings-v5*`), and processes, ports, packages, FIM, SCA and the ruleset come from the Indexer's state indices, since 5.0 removed those Manager endpoints. Logs, statistics and manager restart use the `/cluster/{node_id}/*` endpoints. Tools return the same shapes as on 4.x; 5.x rule severities are mapped to 4.x levels so level filters keep their meaning. 5.0 has no API for active response; see the entry below. New `WAZUH_API_VERSION` (`auto`, `4`, `5`) and per-cluster `api_version` skip the detection. Checked against the published 5.0.0 API specification and index templates; the read tools were run against a live 5.0.0-rc3 deployment. Builds on #163 by [@firstof9](https://github.com/firstof9). See [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md#wazuh-5x).
 - **`get_agent_packages`** (#161): the installed version of one package on one agent, with architecture and inventory scan time, matched by exact name. Reports `installed` or `not_found`; a failed inventory query is an error.

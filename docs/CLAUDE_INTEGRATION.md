@@ -230,7 +230,7 @@ curl -s http://127.0.0.1:3000/mcp \
 `server/discover` returns the supported versions and capabilities:
 
 ```json
-{"resultType": "complete", "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], "capabilities": {"tools": {}, "prompts": {}, "resources": {}, "completions": {}}, "ttlMs": 3600000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "Wazuh MCP Server", "version": "5.1.1"}}}
+{"resultType": "complete", "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], "capabilities": {"tools": {}, "prompts": {}, "resources": {}, "completions": {}}, "ttlMs": 3600000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "Wazuh MCP Server", "version": "5.2.0"}}}
 ```
 
 ### Legacy handshake (2025-11-25 and earlier)
