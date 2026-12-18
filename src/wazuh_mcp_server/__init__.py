@@ -5,5 +5,5 @@ through the Model Context Protocol (MCP), enabling natural language security ope
 The MCP protocol is implemented directly on FastAPI (Streamable HTTP + SSE transports).
 """
 
-__version__ = "5.2.0"
+__version__ = "5.2.1"
 __all__ = ["__version__"]
