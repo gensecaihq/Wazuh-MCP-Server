@@ -253,10 +253,16 @@ This server does the same when you set it up. It is off by default: without `WAZ
 
 **Setup (once per Indexer):**
 
-1. Create the data stream. The Wazuh findings template already matches it:
+1. Create an index template for the stream, then the stream. No Wazuh template matches a new findings stream: the Indexer's setup narrows each findings template to its own stream (`wazuh-findings-v5-security*` and so on), so `PUT _data_stream` on a new name fails with `no matching index template found`. Clone one of those templates rather than writing your own. The dashboard's findings views query `wazuh-findings-v5-*` with more than 100 docvalue fields, and without the template's mappings and `index.max_docvalue_fields_search: 200` each search reports a shard failure on the request stream.
    ```
-   PUT _data_stream/wazuh-findings-v5-mcp-requests
+   INDEXER=https://<indexer>:9200
+   curl -su admin "$INDEXER/_index_template/wazuh-findings-v5-security-template" \
+     | jq '.index_templates[0].index_template | .index_patterns = ["wazuh-findings-v5-mcp-requests*"]' \
+     | curl -su admin -X PUT "$INDEXER/_index_template/wazuh-findings-v5-mcp-requests-template" \
+         -H 'Content-Type: application/json' --data-binary @-
+   curl -su admin -X PUT "$INDEXER/_data_stream/wazuh-findings-v5-mcp-requests"
    ```
+   Add your usual TLS options (`--cacert`). Repeat the clone after a Wazuh upgrade, then `POST wazuh-findings-v5-mcp-requests/_rollover`, so the stream gets the new findings mappings. If you created the stream from a template of your own, put this one in place and roll the stream over the same way.
 2. Give the server's Indexer role the `index` action group on that stream. For the `wazuh_check_*` tools it also needs `read` on `wazuh-active-responses*`.
 3. For each action you want to allow, create an active response in **Explore → Active Responses**, then an **Active Response** monitor in **Explore → Alerting**. The monitor watches the request stream, runs every minute, matches `event.action is <action>`, and its trigger runs that active response:
 
