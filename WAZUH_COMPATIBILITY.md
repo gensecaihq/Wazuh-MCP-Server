@@ -19,7 +19,9 @@ What has been checked:
   4.8.0 to 4.14.11**. They are the same in all of them, except that `PUT /manager/restart`
   answers 202 instead of 200 from 4.14.0; both are handled. `tools/check_wazuh_api.py` repeats
   the comparison, and a weekly workflow runs it against new 4.x and 5.x releases. The endpoints
-  the server calls on 5.x were compared the same way with the **5.0.0** specification.
+  the server calls on 5.x were compared the same way with the **5.0.0** specification. The tool
+  also compares the `GET /agents` fields the server selects with the Manager's `Agent.fields`
+  (`framework/wazuh/core/agent.py`) of each release.
 - The 5.x index names and the WCS fields the server queries were taken from the 5.0.0 index
   templates (`wazuh-indexer-plugins`, tag `v5.0.0`) and the WCS field reference.
 - The index mappings of the fields the server queries: `wazuh-states-vulnerabilities-*` in 4.8.0,
@@ -81,6 +83,18 @@ What is different on 5.x:
 - **Rule groups.** 5.x rules have tags and a category instead of groups. `rule.groups` lists both,
   and the `rule_groups` filter matches either.
 - **Rule IDs** are UUIDs, not numbers.
+- **Agent fields.** 5.0 dropped `node_name`, `configSum`, `mergedSum` and a few other agent
+  fields, and a `GET /agents` request that selects one fails with HTTP 400. The server doesn't
+  select them on 5.x: `check_agent_health` returns `node_name` as null, and
+  `get_agent_configuration` returns the agent without the two checksums.
+- **Agent 000 is gone.** 5.0 doesn't monitor the Manager host unless an agent is installed on it,
+  which gets a new agent ID.
+- **No escalation rules.** 5.0 removed frequency and correlation rules (`frequency`,
+  `if_matched_sid`). A brute force is many `low` findings, not one high-level alert, so a high
+  level filter does not find it; aggregate the findings by rule and source instead.
+- **Inventory after a migration.** The migration tool does not copy inventory, FIM, SCA or
+  vulnerability data, and 4.14 agents connected to 5.0 send only log events and findings. The process, port,
+  package, FIM, SCA and vulnerability tools return nothing for an agent until it runs 5.0.
 - **Root `agent` and `rule` fields** of a WCS document describe what the log reports (for
   example a firewall's own rule). They are returned as `log_agent` and `log_rule`.
 - **Active response.** 5.0 has no API to run one (`PUT /active-response` was removed with no
@@ -99,12 +113,14 @@ What is different on 5.x:
   `get_alerts_aggregated` over 7 days instead. `get_wazuh_remoted_stats` and
   `get_wazuh_log_collector_stats` both return the node's daemon statistics, which hold the
   counters of the 5.x engine and `remoted`.
-- **Alert history from 4.x.** The migration tool copies 4.x alerts into
-  `wazuh-legacy-4x-alerts-*` in the 4.x format. The tools do not search those indices.
+- **Alert history from 4.x.** The migration tool copies 4.x alerts into monthly
+  `wazuh-legacy-4x-alerts-<YYYY.MM>` indices, with their fields under `legacy.alert`. The tools
+  do not search them: alert searches leave out every index whose name contains `legacy-4x`.
 - **Without the Indexer**, only the agent, cluster, log, statistics and restart tools work.
 
 The Indexer account needs read access to `wazuh-findings-v5*`, `wazuh-events-v5*`,
-`wazuh-states-*` and `wazuh-threatintel-rules`.
+`wazuh-states-*`, `wazuh-threatintel-rules` and `wazuh-active-responses*`, and, when
+`WAZUH_AR_REQUEST_STREAM` is set, the `index` action group on that stream.
 
 ## Where data comes from
 
@@ -270,7 +286,7 @@ curl -s http://localhost:3000/ready
 
 # Wazuh 5.x: the Indexer account can read the indices the tools use
 curl -s --cacert "$WAZUH_CA_BUNDLE" -u "$WAZUH_INDEXER_USER:$WAZUH_INDEXER_PASS" \
-  "https://$WAZUH_INDEXER_HOST:9200/_cat/indices/wazuh-findings-v5*,wazuh-events-v5*,wazuh-states-*,wazuh-threatintel-rules?v"
+  "https://$WAZUH_INDEXER_HOST:9200/_cat/indices/wazuh-findings-v5*,wazuh-events-v5*,wazuh-states-*,wazuh-threatintel-rules,wazuh-active-responses*?v"
 ```
 
 `data.api_version` from `GET /` is the version the server uses, unless `WAZUH_API_VERSION` is set.

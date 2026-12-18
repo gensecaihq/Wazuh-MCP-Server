@@ -136,6 +136,27 @@ class TestApiCheckTool:
         assert check_wazuh_api.documented_maximum("4")
         assert check_wazuh_api.documented_maximum("5")
 
+    def test_covers_every_agent_field_the_client_selects(self):
+        source = Path(client_module.__file__).read_text(encoding="utf-8")
+        selects = re.findall(r'"select": (?:await self\._agent_select\(\s*)?"([^"]+)"', source)
+        selected = {f for s in selects if s != "level,groups" for f in s.split(",")}  # level,groups: GET /rules
+        assert selected == check_wazuh_api.AGENT_SELECT
+        assert check_wazuh_api.V4_ONLY_AGENT_FIELDS == client_module.V4_ONLY_AGENT_FIELDS
+
+    def test_reads_agent_fields(self):
+        v4 = "class Agent:\n    fields = {'id': 'id', 'os.name': 'os_name',\n              'node_name': 'node_name'}\n"
+        v5 = 'class Agent:\n    fields = {\n        "id": "id",\n        "ip": "coalesce(ip,register_ip)",\n    }\n'
+        assert check_wazuh_api.agent_fields(v4) == {"id", "os.name", "node_name"}
+        assert check_wazuh_api.agent_fields(v5) == {"id", "ip"}
+        assert check_wazuh_api.check_agent_select(check_wazuh_api.AGENT_SELECT, v5=False) == []
+        v5_fields = check_wazuh_api.AGENT_SELECT - check_wazuh_api.V4_ONLY_AGENT_FIELDS
+        assert check_wazuh_api.check_agent_select(v5_fields, v5=True) == []
+        assert check_wazuh_api.check_agent_select(v5_fields, v5=False) == [
+            "GET /agents: select field 'configSum' is gone",
+            "GET /agents: select field 'mergedSum' is gone",
+            "GET /agents: select field 'node_name' is gone",
+        ]
+
     def _spec(self):
         paths = {}
         for (method, path), (params, rbac) in check_wazuh_api.ENDPOINTS.items():

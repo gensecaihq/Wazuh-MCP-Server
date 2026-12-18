@@ -31,6 +31,7 @@ from wazuh_mcp_server.config import (  # noqa: E402
 )
 
 EMPTY_HITS = {"hits": {"total": {"value": 0}, "hits": []}}
+V5_FINDINGS_ONLY = [{"term": {"tags": wcs.AR_REQUEST_TAG}}, {"wildcard": {"_index": wcs.LEGACY_4X_INDICES}}]
 
 
 def hits(*sources):
@@ -273,7 +274,7 @@ class TestAlertQueries:
         )
         index, body = backend.searches[0]
         assert index == wcs.FINDINGS_INDEX
-        assert body["query"]["bool"]["must_not"] == [{"term": {"tags": wcs.AR_REQUEST_TAG}}]
+        assert body["query"]["bool"]["must_not"] == V5_FINDINGS_ONLY
         must = body["query"]["bool"]["must"][0]["bool"]["must"]
         assert {"term": {"wazuh.rule.id": "r1"}} in must
         assert {"term": {"wazuh.agent.id": "003"}} in must
@@ -763,7 +764,7 @@ class TestActiveResponse:
     async def test_aggregations_leave_out_requests(self):
         backend = Backend(indexer={wcs.FINDINGS_INDEX: {"hits": {"total": {"value": 0}}, "aggregations": {}}})
         await backend.client._indexer_client.aggregate_alerts()
-        assert backend.searches[0][1]["query"]["bool"]["must_not"] == [{"term": {"tags": wcs.AR_REQUEST_TAG}}]
+        assert backend.searches[0][1]["query"]["bool"]["must_not"] == V5_FINDINGS_ONLY
 
 
 class TestRequestStreamSetting:
@@ -983,3 +984,53 @@ class TestRuleIdOn5x:
 
         with pytest.raises(ToolValidationError):
             validate_rule_id(bad)
+
+
+# ---------------------------------------------------------------------------
+# GET /agents fields
+# ---------------------------------------------------------------------------
+
+AGENT = {"id": "001", "name": "web", "status": "active", "group": ["default"]}
+
+
+class TestAgentFields:
+    """Wazuh 5.0 dropped node_name, configSum and mergedSum; selecting one is error 1724 (HTTP 400)."""
+
+    @staticmethod
+    def _selected(backend):
+        return [set(p["select"].split(",")) for m, path, p in backend.requests if path == "/agents"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method", ["check_agent_health", "get_agent_configuration"])
+    async def test_not_selected_on_v5(self, method):
+        backend = Backend(manager={"/agents": (200, {"affected_items": [AGENT]})})
+        await getattr(backend.client, method)("001")
+        [selected] = self._selected(backend)
+        assert not selected & client_module.V4_ONLY_AGENT_FIELDS
+        assert {"id", "name", "status", "group"} <= selected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "method,fields",
+        [("check_agent_health", {"node_name"}), ("get_agent_configuration", {"configSum", "mergedSum"})],
+    )
+    async def test_still_selected_on_v4(self, method, fields):
+        backend = Backend(api_version="v4.14.11", manager={"/agents": (200, {"affected_items": [AGENT]})})
+        await getattr(backend.client, method)("001")
+        [selected] = self._selected(backend)
+        assert fields <= selected
+
+    @pytest.mark.asyncio
+    async def test_health_without_node_name(self):
+        backend = Backend(manager={"/agents": (200, {"affected_items": [AGENT]})})
+        result = await backend.client.check_agent_health("001")
+        assert result["data"]["health"] == "healthy" and result["data"]["node_name"] is None
+
+
+class TestLegacyAlerts:
+    @pytest.mark.asyncio
+    async def test_alert_search_skips_migrated_4x_alerts(self):
+        backend = Backend()
+        await backend.client.get_alerts(limit=5)
+        must_not = backend.searches[0][1]["query"]["bool"]["must_not"]
+        assert {"wildcard": {"_index": "*legacy-4x*"}} in must_not

@@ -9,8 +9,12 @@
 the syscollector, syscheck, SCA, rules, /manager/* and active-response endpoints; the server
 reads that data from the Indexer and uses the /cluster/{node_id}/* equivalents).
 
-Exits 1 when an endpoint, a query parameter we send, or the RBAC action we document is missing
-or different, or when the newest release is outside the range in WAZUH_COMPATIBILITY.md.
+Also checks the GET /agents fields the server selects against the Manager's Agent.fields: a field
+the Manager doesn't have fails the whole request with error 1724 (HTTP 400).
+
+Exits 1 when an endpoint, a query parameter we send, an agent field we select, or the RBAC action
+we document is missing or different, or when the newest release is outside the range in
+WAZUH_COMPATIBILITY.md.
 Needs PyYAML.
 """
 
@@ -25,6 +29,7 @@ import urllib.request
 from pathlib import Path
 
 SPEC_URL = "https://raw.githubusercontent.com/wazuh/wazuh/v{}/api/api/spec/spec.yaml"
+AGENT_SOURCE_URL = "https://raw.githubusercontent.com/wazuh/wazuh/v{}/framework/wazuh/core/agent.py"
 TAGS_URL = "https://api.github.com/repos/wazuh/wazuh/git/matching-refs/tags/v"
 MIN_VERSION = (4, 8, 0)
 
@@ -72,6 +77,14 @@ ENDPOINTS_V5 = {
     ("put", "/cluster/restart"): (("nodes_list",), ("cluster:read", "cluster:restart")),
 }
 
+# GET /agents?select= fields the server sends on 4.x. On 5.x it leaves out V4_ONLY_AGENT_FIELDS,
+# which Wazuh 5.0 dropped (wazuh_client.V4_ONLY_AGENT_FIELDS). A test checks this covers wazuh_client.py.
+AGENT_SELECT = {
+    "id", "name", "status", "ip", "os.name", "os.version", "version", "lastKeepAlive", "dateAdd", "group",
+    "node_name", "configSum", "mergedSum",
+}  # fmt: skip
+V4_ONLY_AGENT_FIELDS = {"node_name", "configSum", "mergedSum"}
+
 # Keys of the PUT /active-response body
 ACTIVE_RESPONSE_BODY = {"command", "arguments", "alert"}
 
@@ -118,6 +131,20 @@ def check_spec(spec: dict, endpoints: dict = None) -> list:
     if not ACTIVE_RESPONSE_BODY <= body:
         problems.append(f"PUT /active-response: body accepts {sorted(body)}")
     return problems
+
+
+def agent_fields(source: str) -> set:
+    """Keys of `Agent.fields` in framework/wazuh/core/agent.py: what GET /agents?select= accepts."""
+    match = re.search(r"^class Agent\b.*?^    fields = \{(.*?)\}", source, re.S | re.M)
+    if not match:
+        raise ValueError("Agent.fields not found")
+    return set(re.findall(r"""['"]([\w.]+)['"]\s*:""", match[1]))
+
+
+def check_agent_select(fields: set, v5: bool) -> list:
+    """The agent fields the server selects that the Manager does not have."""
+    selected = AGENT_SELECT - V4_ONLY_AGENT_FIELDS if v5 else AGENT_SELECT
+    return [f"GET /agents: select field '{field}' is gone" for field in sorted(selected - fields)]
 
 
 def _version(text: str) -> tuple:
@@ -176,6 +203,8 @@ def main() -> int:
     for version in versions:
         spec = yaml.load(_get(SPEC_URL.format(version)), getattr(yaml, "CSafeLoader", yaml.SafeLoader))
         problems = check_spec(spec, ENDPOINTS_V5 if version.startswith("5.") else ENDPOINTS)
+        fields = agent_fields(_get(AGENT_SOURCE_URL.format(version)).decode("utf-8"))
+        problems += check_agent_select(fields, version.startswith("5."))
         print(f"{version}: {'ok' if not problems else ''}")
         for problem in problems:
             print(f"  {problem}")
