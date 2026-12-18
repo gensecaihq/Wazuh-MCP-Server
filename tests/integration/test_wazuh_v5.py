@@ -850,6 +850,7 @@ class TestAgentPackages:
             ("Microsoft Windows Desktop Runtime - 8.0.11 (x64)", "Microsoft Windows Desktop Runtime - 8.0.11 (x64)"),
             ("AT&T Global Network Client", "T Global Network Client"),
             ("Adobe Acrobat® Reader", "Adobe Acrobat® Reader"),
+            ("- -Acme (x64)", "Acme (x64)"),
         ],
     )
     async def test_v4_name_the_name_filter_refuses_goes_through_search(self, monkeypatch, name, term):

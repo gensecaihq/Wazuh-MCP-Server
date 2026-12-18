@@ -1266,7 +1266,7 @@ class WazuhClient:
             return await self._request("GET", path, params={**params, "name": package_name, "limit": 100})
 
         # A leading "-" would make it a negated search.
-        term = max(V4_SEARCH_FORBIDDEN.split(package_name), key=len).strip().lstrip("-").strip()
+        term = re.sub(r"^[\s-]+", "", max(V4_SEARCH_FORBIDDEN.split(package_name), key=len)).strip()
         if term:
             params["search"] = term
         items: List[Dict[str, Any]] = []
