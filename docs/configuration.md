@@ -262,7 +262,11 @@ This server does the same when you set it up. It is off by default: without `WAZ
          -H 'Content-Type: application/json' --data-binary @-
    curl -su admin -X PUT "$INDEXER/_data_stream/wazuh-findings-v5-mcp-requests"
    ```
-   Add your usual TLS options (`--cacert`). Repeat the clone after a Wazuh upgrade, then `POST wazuh-findings-v5-mcp-requests/_rollover`, so the stream gets the new findings mappings. If you created the stream from a template of your own, put this one in place and roll the stream over the same way.
+   Add your usual TLS options (`--cacert`). Repeat the clone after a Wazuh upgrade, then `POST wazuh-findings-v5-mcp-requests/_rollover`, so the stream gets the new findings mappings. If you created the stream from a template of your own, put this one in place, roll the stream over the same way, and raise the limit on the backing indices it already has, which a rollover leaves as they are:
+   ```
+   PUT wazuh-findings-v5-mcp-requests/_settings
+   {"index.max_docvalue_fields_search": 200}
+   ```
 2. Give the server's Indexer role the `index` action group on that stream. For the `wazuh_check_*` tools it also needs `read` on `wazuh-active-responses*`.
 3. For each action you want to allow, create an active response in **Explore → Active Responses**, then an **Active Response** monitor in **Explore → Alerting**. The monitor watches the request stream, runs every minute, matches `event.action is <action>`, and its trigger runs that active response:
 

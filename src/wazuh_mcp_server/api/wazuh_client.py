@@ -1279,7 +1279,17 @@ class WazuhClient:
             if not batch or len(items) >= total:
                 break
             if len(items) >= V4_PACKAGES_MAX:
-                logger.warning("Package search on agent %s stopped at %d of %d items", agent_id, len(items), total)
+                found = any(
+                    p.get("name") == package_name and (not architecture or p.get("architecture") == architecture)
+                    for p in items
+                )
+                if not found:
+                    # Reporting not_found here could be wrong: the package may be in the unread pages.
+                    raise ValueError(
+                        f"Package search on agent {agent_id} matched {total} items; read the first "
+                        f"{len(items)} without finding '{package_name}'. The name's searchable part "
+                        f"('{term}') is too broad to look up on this Wazuh version"
+                    )
                 break
         return {"data": {"affected_items": items, "total_affected_items": len(items)}}
 

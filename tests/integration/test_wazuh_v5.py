@@ -894,6 +894,21 @@ class TestAgentPackages:
         assert [p["offset"] for _, path, p in backend.requests if path.endswith("/packages")] == ["0", "500"]
 
     @pytest.mark.asyncio
+    async def test_v4_search_past_the_cap_is_an_error(self, monkeypatch):
+        backend = Backend(api_version="v4.14.11")
+        handle = backend._handle
+
+        def endless(request):
+            if request.url.path != "/syscollector/001/packages":
+                return handle(request)
+            items = [{"name": "A tool", "version": "1"}] * 500
+            return httpx.Response(200, json={"data": {"affected_items": items, "total_affected_items": 50_000}})
+
+        backend.client.client = httpx.AsyncClient(transport=httpx.MockTransport(endless))
+        error, text = await call(monkeypatch, backend, "get_agent_packages", {"agent_id": "001", "package_name": "A&B"})
+        assert error and "too broad" in text
+
+    @pytest.mark.asyncio
     async def test_v5_unknown_agent_is_an_error(self, monkeypatch):
         backend = Backend(manager={"/agents": (200, {"affected_items": []})})
         error, text = await call(
