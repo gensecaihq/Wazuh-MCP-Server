@@ -5,9 +5,9 @@
 Adds Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. A new read tool, `get_agent_packages` (agents toolset), brings the catalogue to 56 tools. No configuration changes are required: the server reads the Wazuh version from the Manager.
 
 - `WAZUH_API_VERSION` (`auto`, `4`, `5`) and `api_version` in `clusters.json` skip the check.
-- Upgrading a Manager from 4.x to 5.0 needs no change here, but most tools then need the Indexer, and its account needs read access to `wazuh-findings-v5*`, `wazuh-events-v5*`, `wazuh-states-*` and `wazuh-threatintel-rules`.
+- Upgrading a Manager from 4.x to 5.0 needs no change here, but most tools then need the Indexer, and its account needs read access to `wazuh-findings-v5*`, `wazuh-events-v5*`, `wazuh-states-*`, `wazuh-threatintel-rules` and `wazuh-active-responses*`.
 - 5.0 has no API to run active response. On 5.x the action tools return an error unless you set up Active Response monitors and `WAZUH_AR_REQUEST_STREAM` ([setup](docs/configuration.md#active-response-on-wazuh-5x)); the rollback tools always do. The `wazuh_check_*` tools read the `wazuh-active-responses` data stream.
-- Alerts migrated from 4.x into `wazuh-legacy-4x-alerts-*` are not searched.
+- Alerts migrated from 4.x into `wazuh-legacy-4x-alerts-*` are not searched. Process, port, package, FIM, SCA and vulnerability tools return nothing for an agent until it runs 5.0, because the migration does not copy that data.
 
 See [Wazuh 5.x](WAZUH_COMPATIBILITY.md#wazuh-5x).
 

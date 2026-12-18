@@ -192,6 +192,9 @@ def _retry_after_seconds(value: Optional[str], default: int = 30) -> int:
 # After a failed version probe, wait this long before probing again (meanwhile 4.x is assumed)
 VERSION_PROBE_RETRY_SECONDS = 60
 
+# GET /agents fields that Wazuh 5.0 dropped. Selecting one there fails with error 1724 (HTTP 400).
+V4_ONLY_AGENT_FIELDS = frozenset({"node_name", "configSum", "mergedSum"})
+
 
 def _major_version(api_version: Any) -> Optional[int]:
     """Major version from GET /'s api_version ("4.14.11", "v5.0.0"), None if unreadable."""
@@ -1130,6 +1133,12 @@ class WazuhClient:
         )
         return result
 
+    async def _agent_select(self, fields: str) -> str:
+        """`fields` for GET /agents?select=, without those a 5.x Manager no longer has."""
+        if await self.is_v5():
+            return ",".join(f for f in fields.split(",") if f not in V4_ONLY_AGENT_FIELDS)
+        return fields
+
     async def get_running_agents(self) -> Dict[str, Any]:
         """Get running agents."""
         return await self._request("GET", "/agents", params={"status": "active"})
@@ -1141,7 +1150,9 @@ class WazuhClient:
             "/agents",
             params={
                 "agents_list": agent_id,
-                "select": "id,name,status,ip,os.name,os.version,version,lastKeepAlive,dateAdd,group,node_name",
+                "select": await self._agent_select(
+                    "id,name,status,ip,os.name,os.version,version,lastKeepAlive,dateAdd,group,node_name"
+                ),
             },
         )
         agents = result.get("data", {}).get("affected_items", [])
@@ -1239,7 +1250,10 @@ class WazuhClient:
         agent_result = await self._request(
             "GET",
             "/agents",
-            params={"agents_list": agent_id, "select": "id,name,group,configSum,mergedSum,status,version"},
+            params={
+                "agents_list": agent_id,
+                "select": await self._agent_select("id,name,group,configSum,mergedSum,status,version"),
+            },
         )
         agents = agent_result.get("data", {}).get("affected_items", [])
         if not agents:

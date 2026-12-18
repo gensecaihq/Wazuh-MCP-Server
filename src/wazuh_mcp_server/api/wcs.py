@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional
 # Findings and events are data streams (wazuh-findings-v5-<category>, wazuh-events-v5-<category>).
 FINDINGS_INDEX = "wazuh-findings-v5*"
 EVENTS_INDEX = "wazuh-events-v5*"
+# Indices of 4.x alerts and archives loaded by the migration tool (wazuh-legacy-4x-alerts-<YYYY.MM>)
+LEGACY_4X_INDICES = "*legacy-4x*"
 
 # Stateful indices are write aliases over a "<name>-a" index, which a schema upgrade rebuilds
 # as another index and switches the alias to. Query the alias: a "<name>-*" pattern would also

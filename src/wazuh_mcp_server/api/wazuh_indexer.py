@@ -881,8 +881,17 @@ class WazuhIndexerClient:
 
     @staticmethod
     def _without_ar_requests(query: Dict[str, Any]) -> Dict[str, Any]:
-        """Leave out the response requests this server writes to a findings stream: they aren't alerts."""
-        return {"bool": {"must": [query], "must_not": [{"term": {"tags": wcs.AR_REQUEST_TAG}}]}}
+        """Leave out what a findings search can match that isn't a 5.x finding.
+
+        That is the response requests this server writes to a findings stream, and 4.x alerts
+        copied by the migration tool, which keeps their fields under `legacy.alert`.
+        """
+        return {
+            "bool": {
+                "must": [query],
+                "must_not": [{"term": {"tags": wcs.AR_REQUEST_TAG}}, {"wildcard": {"_index": wcs.LEGACY_4X_INDICES}}],
+            }
+        }
 
     async def get_active_responses(
         self,
