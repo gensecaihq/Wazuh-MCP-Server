@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `get_agent_packages` on Wazuh 4.x failed with HTTP 400 for package names containing parentheses, `&`, `®` or other characters outside `[\w,-.+ :]`, such as `QEMU guest agent (x64)` (#172). The Manager's `name` filter rejects those characters. Such names are now looked up with `search`, reading every page, and still matched exactly. Wazuh 5.x was not affected.
+- `wazuh_check_file_quarantine` without the Indexer now refuses paths containing `+` or `&` as well as `, ; ( )`. Wazuh's `q` filter ends a value at `+` or `&`, so such a path was checked as a shorter one.
+- Active response setup on 5.x (`docs/configuration.md`): the request stream needs its own index template, cloned from a Wazuh findings template. The Indexer's setup narrows each findings template to its own stream, so creating the stream failed with `no matching index template found`, and a template written by hand left the dashboard's findings views with a docvalue-fields shard failure. Found by [@firstof9](https://github.com/firstof9) testing on 5.0.
+
 ## [5.2.0] - 2026-12-18
 
 Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. No configuration changes are required. Active response on 5.x is opt-in. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-520) before upgrading.
