@@ -8,12 +8,12 @@
 | 4.3.x   | Security fixes only |
 | < 4.3   | No        |
 
-The current release is 5.2.2. Fixes made after it are listed under "Unreleased" in
+The current release is 5.2.3. Fixes made after it are listed under "Unreleased" in
 [CHANGELOG.md](CHANGELOG.md) until the next release.
 
 ## Reporting a Vulnerability
 
-Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/new) ("Report a vulnerability" on the repository's Security tab), or by email to [hello@alokemajumder.com](mailto:hello@alokemajumder.com). Do not open a public issue for security reports.
+Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/alokemajumder/Wazuh-MCP-Server/security/advisories/new) ("Report a vulnerability" on the repository's Security tab), or by email to [hello@alokemajumder.com](mailto:hello@alokemajumder.com). Do not open a public issue for security reports.
 
 Include what you can of the following:
 

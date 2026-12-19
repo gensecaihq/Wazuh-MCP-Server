@@ -210,7 +210,7 @@ curl -s http://localhost:3000/ready > ready.json
 curl -s http://localhost:3000/health | jq .version
 ```
 
-Include the server version, Wazuh version (Manager, Indexer and affected agents), `AUTH_MODE`, and the exact error text. Open an issue at <https://github.com/gensecaihq/Wazuh-MCP-Server/issues>.
+Include the server version, Wazuh version (Manager, Indexer and affected agents), `AUTH_MODE`, and the exact error text. Open an issue at <https://github.com/alokemajumder/Wazuh-MCP-Server/issues>.
 
 ---
 

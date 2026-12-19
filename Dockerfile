@@ -5,7 +5,7 @@
 
 ARG PYTHON_VERSION=3.13
 ARG BUILD_DATE
-ARG VERSION=5.2.2
+ARG VERSION=5.2.3
 
 # Stage 1: Build dependencies
 FROM python:${PYTHON_VERSION}-alpine AS builder
@@ -44,7 +44,7 @@ FROM python:${PYTHON_VERSION}-alpine AS production
 # Redeclare build args inside this stage. ARGs declared before the first FROM are only in scope
 # for FROM lines; without this, the org.opencontainers.image.version/created LABELs below expand
 # to empty strings and the VERSION/BUILD_DATE build-args passed by compose/CI are silently ignored.
-ARG VERSION=5.2.2
+ARG VERSION=5.2.3
 ARG BUILD_DATE
 
 LABEL stage=production
@@ -117,14 +117,17 @@ LABEL org.opencontainers.image.title="Wazuh MCP Remote Server" \
       org.opencontainers.image.description="MCP-compliant remote server for Wazuh SIEM integration with SSE transport (main branch)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.source="https://github.com/gensecaihq/Wazuh-MCP-Server/tree/main" \
-      org.opencontainers.image.url="https://github.com/gensecaihq/Wazuh-MCP-Server/tree/main" \
-      org.opencontainers.image.documentation="https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/README.md" \
+      org.opencontainers.image.source="https://github.com/alokemajumder/Wazuh-MCP-Server/tree/main" \
+      org.opencontainers.image.url="https://github.com/alokemajumder/Wazuh-MCP-Server/tree/main" \
+      org.opencontainers.image.documentation="https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/README.md" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="GenSec AI" \
       org.opencontainers.image.authors="GenSec AI <info@gensecai.com>" \
       org.opencontainers.image.ref.name="wazuh-main-server" \
       org.opencontainers.image.base.name="python:3.13-alpine"
+
+# The MCP Registry checks this label against the name in server.json to verify ownership
+LABEL io.modelcontextprotocol.server.name="io.github.alokemajumder/wazuh-mcp-server"
 
 # Use tini for proper signal handling
 ENTRYPOINT ["tini", "--"]
