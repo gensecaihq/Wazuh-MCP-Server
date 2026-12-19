@@ -7,7 +7,7 @@
     "url": "https://github.com/alokemajumder/Wazuh-MCP-Server",
     "source": "github"
   },
-  "websiteUrl": "https://wazuhmcp.netlify.app/",
+  "websiteUrl": "https://wazuhmcp.alokemajumder.com",
   "version": "5.2.4",
   "packages": [
     {

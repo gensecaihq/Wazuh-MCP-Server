@@ -68,7 +68,7 @@ dev = [
 wazuh-mcp-server = "wazuh_mcp_server.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/alokemajumder/Wazuh-MCP-Server"
+Homepage = "https://wazuhmcp.alokemajumder.com"
 Repository = "https://github.com/alokemajumder/Wazuh-MCP-Server"
 "Bug Tracker" = "https://github.com/alokemajumder/Wazuh-MCP-Server/issues"
 Documentation = "https://github.com/alokemajumder/Wazuh-MCP-Server/tree/main/docs"

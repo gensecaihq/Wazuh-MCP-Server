@@ -34,7 +34,7 @@ The repository moved to `alokemajumder/Wazuh-MCP-Server`, and release images to 
 Security release: fixes an unauthenticated denial of service. Upgrade if the server is reachable by untrusted clients. One new optional setting, `MCP_MAX_CONNECTIONS`.
 
 ### Security
-- **Unauthenticated denial of service through slow regular expressions** ([GHSA-cmrq-72r4-6g34](https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/GHSA-cmrq-72r4-6g34), reported by [@markeclaudio](https://github.com/markeclaudio)). The request filter's command-injection pattern and the log redaction patterns for URL credentials and bare JWTs took time quadratic in the input. They run on the event loop before authentication, so one long request path or body stalled every request, `/health` included, for seconds to minutes. The patterns are now bounded and run in linear time, log strings are cut to 8192 characters before redaction, and regression tests time each pattern on 200 KB of adversarial input.
+- **Unauthenticated denial of service through slow regular expressions** ([GHSA-cmrq-72r4-6g34](https://github.com/alokemajumder/Wazuh-MCP-Server/security/advisories/GHSA-cmrq-72r4-6g34), reported by [@markeclaudio](https://github.com/markeclaudio)). The request filter's command-injection pattern and the log redaction patterns for URL credentials and bare JWTs took time quadratic in the input. They run on the event loop before authentication, so one long request path or body stalled every request, `/health` included, for seconds to minutes. The patterns are now bounded and run in linear time, log strings are cut to 8192 characters before redaction, and regression tests time each pattern on 200 KB of adversarial input.
 - Limits on unauthenticated and long-lived requests, from the same report: bodies on `/auth/*` and `/oauth/*` are capped at 16 KiB; a request body must arrive within 30 seconds (`408`); open connections are capped by `MCP_MAX_CONNECTIONS` (default 1000); a client may hold at most 10 `GET /mcp` event streams, and a stream closes when its token or session expires; each request in a JSON-RPC batch counts against the rate limit; Dynamic Client Registration bounds the size and type of every field; `X-Correlation-ID` must be a short token.
 
 ## [5.2.1] - 2026-12-19
@@ -48,7 +48,7 @@ Bug fixes; no configuration changes. If you set up active response on 5.x with 5
 
 ## [5.2.0] - 2026-12-18
 
-Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. No configuration changes are required. Active response on 5.x is opt-in. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-520) before upgrading.
+Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. No configuration changes are required. Active response on 5.x is opt-in. Read [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-520) before upgrading.
 
 ### Added
 - **Wazuh 5.0 support.** The server reads the Wazuh version from the Manager (`GET /`) and, on 5.x, queries the 5.0 data model: alerts come from the WCS findings (`wazuh-findings-v5*`), and processes, ports, packages, FIM, SCA and the ruleset come from the Indexer's state indices, since 5.0 removed those Manager endpoints. Logs, statistics and manager restart use the `/cluster/{node_id}/*` endpoints. Tools return the same shapes as on 4.x; 5.x rule severities are mapped to 4.x levels so level filters keep their meaning. 5.0 has no API for active response; see the entry below. New `WAZUH_API_VERSION` (`auto`, `4`, `5`) and per-cluster `api_version` skip the detection. Checked against the published 5.0.0 API specification and index templates; the read tools were run against a live 5.0.0-rc3 deployment. Builds on #163 by [@firstof9](https://github.com/firstof9). See [WAZUH_COMPATIBILITY.md](WAZUH_COMPATIBILITY.md#wazuh-5x).
@@ -80,7 +80,7 @@ Wazuh 4.14.11 support. No configuration changes.
 
 ## [5.1.0] - 2026-12-02
 
-Fixes for event search and standalone Managers, aggregated vulnerability results, and access limits for the operational endpoints. One default changes: the API docs are off in production. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-510) before upgrading.
+Fixes for event search and standalone Managers, aggregated vulnerability results, and access limits for the operational endpoints. One default changes: the API docs are off in production. Read [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-510) before upgrading.
 
 ### Security
 - **Operational endpoints can be limited to monitoring hosts** (#141). `/health`, `/ready`, `/metrics` and the API docs are unauthenticated, and `/ready` and `/metrics` disclose the authentication mode, cluster IDs, session counts, Manager errors and per-tool usage to anything that reaches the port, including hosts that bypass the reverse proxy. New `OPS_ALLOWED_IPS` (IPs/CIDRs, validated at startup; a value that lists nothing is refused rather than treated as unset) limits them to the listed clients by connection address, never by forwarded headers; refused requests get the same `404` as an unknown path, and `/health` always answers loopback so the container healthcheck keeps working. Unset, nothing changes, and the server logs a warning in production.
@@ -102,7 +102,7 @@ Fixes for event search and standalone Managers, aggregated vulnerability results
 
 ## [5.0.0] - 2026-09-24
 
-Security and correctness release. Several defaults change and can stop an existing 4.x deployment from working until you act: the Manager certificate is verified, OAuth requires sign-in, write tools need `confirm=true` in production, bearer tokens must be re-minted once, and startup refuses invalid settings. Read [UPGRADING.md](https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-500) before upgrading.
+Security and correctness release. Several defaults change and can stop an existing 4.x deployment from working until you act: the Manager certificate is verified, OAuth requires sign-in, write tools need `confirm=true` in production, bearer tokens must be re-minted once, and startup refuses invalid settings. Read [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-500) before upgrading.
 
 ### Security
 - **Manager TLS is verified by default** (#127): `WAZUH_ALLOW_SELF_SIGNED` defaults to `false`; earlier versions sent the Manager API password without verifying the certificate, even with `WAZUH_VERIFY_SSL=true`. New `WAZUH_CA_BUNDLE` (and per-cluster `ca_bundle`) for private CAs, checked at startup and passed to httpx as an SSL context. TLS failures now say why and how to fix them instead of "Cannot connect". Stock self-signed Manager certificates need reissuing or an explicit opt-out; see UPGRADING.md.
