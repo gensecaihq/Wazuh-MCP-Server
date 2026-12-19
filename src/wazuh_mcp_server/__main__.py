@@ -27,7 +27,10 @@ from wazuh_mcp_server.security import install_log_sanitizer  # noqa: E402
 install_log_sanitizer()
 
 
-USAGE = """usage: python -m wazuh_mcp_server
+USAGE = """usage: python -m wazuh_mcp_server [-h | -V]
+
+  -h, --help     Show this help and exit.
+  -V, --version  Show the server version and exit.
 
 Starts the Wazuh MCP Server (Streamable HTTP on MCP_HOST:MCP_PORT, default 127.0.0.1:3000).
 All settings come from environment variables; see .env.example and docs/configuration.md.
@@ -39,6 +42,11 @@ def main() -> None:
     """Main entry point for the Wazuh MCP Server."""
     if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
         print(USAGE, end="")
+        return
+    if len(sys.argv) == 2 and sys.argv[1] in ("-V", "--version"):
+        from wazuh_mcp_server import __version__
+
+        print(f"Wazuh MCP Server {__version__}")
         return
     if len(sys.argv) > 1:
         print(f"unknown argument(s): {' '.join(sys.argv[1:])}\n\n{USAGE}", end="", file=sys.stderr)

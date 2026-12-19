@@ -331,7 +331,21 @@ class TestEntryPoint:
         monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: pytest.fail("server started"))
         monkeypatch.setattr(sys, "argv", ["wazuh_mcp_server", "--help"])
         entry.main()
-        assert "usage" in capsys.readouterr().out
+        help_text = capsys.readouterr().out
+        assert "usage" in help_text
+        assert "-V, --version" in help_text
+
+    @pytest.mark.parametrize("flag", ["-V", "--version"])
+    def test_version_without_configuration(self, monkeypatch, capsys, flag):
+        from wazuh_mcp_server import __main__ as entry
+        from wazuh_mcp_server import __version__
+
+        for key in list(os.environ):
+            if key.startswith("WAZUH_"):
+                monkeypatch.delenv(key)
+        monkeypatch.setattr(sys, "argv", ["wazuh_mcp_server", flag])
+        entry.main()
+        assert capsys.readouterr().out == f"Wazuh MCP Server {__version__}\n"
 
 
 class TestReadyWithRedis:
