@@ -132,6 +132,11 @@ jobs:
     # Opt-in: set the repository variable PUBLISH_PYPI=true once you've configured a
     # PyPI trusted publisher for this workflow (no stored token needed — uses OIDC).
     if: startsWith(github.ref, 'refs/tags/') && vars.PUBLISH_PYPI == 'true'
+    # The PyPI trusted publisher only accepts uploads from this environment, which only
+    # v* tags can deploy to and which needs a maintainer's approval in the Actions run.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/wazuh-mcp-server
     permissions:
       id-token: write  # OIDC trusted publishing
 

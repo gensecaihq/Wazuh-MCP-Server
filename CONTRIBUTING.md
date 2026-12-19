@@ -204,7 +204,7 @@ Versions follow [Semantic Versioning](https://semver.org/). The current release 
 
 On a `v*.*.*` tag:
 
-- `release.yml` checks that the tag matches both package versions, runs the tests, builds and checks the Python package, and creates a GitHub release. Publishing to PyPI runs only when the repository variable `PUBLISH_PYPI` is `true`.
+- `release.yml` checks that the tag matches both package versions, runs the tests, builds and checks the Python package, and creates a GitHub release. Publishing to PyPI runs only when the repository variable `PUBLISH_PYPI` is `true`. It uses PyPI trusted publishing from the `pypi` environment: only `v*` tags can deploy to it, and the job waits until a maintainer approves it in the Actions run (Review deployments). `docker-publish.yml` also lists each release in the MCP Registry.
 - `docker-publish.yml` builds the image, scans it with Trivy, and pushes `linux/amd64` and `linux/arm64` images to `ghcr.io/alokemajumder/wazuh-mcp-server` tagged `X.Y.Z`, `X.Y` and `vX.Y.Z`. Pushes to `main` publish `latest` and `sha-<commit>`.
 
 `release.yml` can also be started manually from the Actions tab (workflow dispatch).
