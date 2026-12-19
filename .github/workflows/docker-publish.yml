@@ -162,7 +162,7 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           jq --arg v "$version" \
-            '.version = $v | .packages[0].identifier = "ghcr.io/gensecaihq/wazuh-mcp-server:" + $v' \
+            '.version = $v | .packages[0].identifier = "ghcr.io/alokemajumder/wazuh-mcp-server:" + $v' \
             server.json > server.tmp && mv server.tmp server.json
           cat server.json
 

@@ -43,7 +43,7 @@ python deploy.py cleanup    # docker compose down --volumes --remove-orphans
 
 ### Published image
 
-Release builds are pushed to `ghcr.io/gensecaihq/wazuh-mcp-server`, tagged `<version>` (for example `5.2.3`), `<major>.<minor>` and `v<version>`. Builds from `main` are also tagged `latest`. The image runs as UID 1000 and defaults to `ENVIRONMENT=production`.
+Release builds are pushed to `ghcr.io/alokemajumder/wazuh-mcp-server`, tagged `<version>` (for example `5.2.3`), `<major>.<minor>` and `v<version>`. Builds from `main` are also tagged `latest`. The image runs as UID 1000 and defaults to `ENVIRONMENT=production`.
 
 ## Service management
 

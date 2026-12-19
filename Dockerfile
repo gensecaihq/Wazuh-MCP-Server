@@ -117,9 +117,9 @@ LABEL org.opencontainers.image.title="Wazuh MCP Remote Server" \
       org.opencontainers.image.description="MCP-compliant remote server for Wazuh SIEM integration with SSE transport (main branch)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.source="https://github.com/gensecaihq/Wazuh-MCP-Server/tree/main" \
-      org.opencontainers.image.url="https://github.com/gensecaihq/Wazuh-MCP-Server/tree/main" \
-      org.opencontainers.image.documentation="https://github.com/gensecaihq/Wazuh-MCP-Server/blob/main/README.md" \
+      org.opencontainers.image.source="https://github.com/alokemajumder/Wazuh-MCP-Server/tree/main" \
+      org.opencontainers.image.url="https://github.com/alokemajumder/Wazuh-MCP-Server/tree/main" \
+      org.opencontainers.image.documentation="https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/README.md" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="GenSec AI" \
       org.opencontainers.image.authors="GenSec AI <info@gensecai.com>" \
@@ -127,7 +127,7 @@ LABEL org.opencontainers.image.title="Wazuh MCP Remote Server" \
       org.opencontainers.image.base.name="python:3.13-alpine"
 
 # The MCP Registry checks this label against the name in server.json to verify ownership
-LABEL io.modelcontextprotocol.server.name="io.github.gensecaihq/wazuh-mcp-server"
+LABEL io.modelcontextprotocol.server.name="io.github.alokemajumder/wazuh-mcp-server"
 
 # Use tini for proper signal handling
 ENTRYPOINT ["tini", "--"]

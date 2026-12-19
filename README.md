@@ -6,16 +6,16 @@
 
 Let your Agents or an MCP client — Claude, Open WebUI backed by a local model, or any client that speaks Streamable HTTP — query alerts, agents, vulnerabilities and compliance data, and dispatch active responses, with scope-based access control and audit logging.
 
-[![CI](https://github.com/gensecaihq/Wazuh-MCP-Server/actions/workflows/ci.yml/badge.svg)](https://github.com/gensecaihq/Wazuh-MCP-Server/actions/workflows/ci.yml)
-[![Security Audit](https://github.com/gensecaihq/Wazuh-MCP-Server/actions/workflows/security.yml/badge.svg)](https://github.com/gensecaihq/Wazuh-MCP-Server/actions/workflows/security.yml)
-[![Release](https://img.shields.io/github/v/release/gensecaihq/Wazuh-MCP-Server?color=2ea44f&label=release)](https://github.com/gensecaihq/Wazuh-MCP-Server/releases/latest)
+[![CI](https://github.com/alokemajumder/Wazuh-MCP-Server/actions/workflows/ci.yml/badge.svg)](https://github.com/alokemajumder/Wazuh-MCP-Server/actions/workflows/ci.yml)
+[![Security Audit](https://github.com/alokemajumder/Wazuh-MCP-Server/actions/workflows/security.yml/badge.svg)](https://github.com/alokemajumder/Wazuh-MCP-Server/actions/workflows/security.yml)
+[![Release](https://img.shields.io/github/v/release/alokemajumder/Wazuh-MCP-Server?color=2ea44f&label=release)](https://github.com/alokemajumder/Wazuh-MCP-Server/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-6E56CF)](https://modelcontextprotocol.io/specification/2026-07-28)
 [![Wazuh 4.8.0–4.14.11 | 5.0.0](https://img.shields.io/badge/Wazuh-4.8.0–4.14.11%20%7C%205.0.0-005792?logo=wazuh&logoColor=white)](WAZUH_COMPATIBILITY.md)
-[![GHCR image](https://img.shields.io/badge/ghcr.io-image-2496ED?logo=docker&logoColor=white)](https://github.com/gensecaihq/Wazuh-MCP-Server/pkgs/container/wazuh-mcp-server)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.gensecaihq%2Fwazuh--mcp--server-6E56CF)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.gensecaihq/wazuh-mcp-server)
+[![GHCR image](https://img.shields.io/badge/ghcr.io-image-2496ED?logo=docker&logoColor=white)](https://github.com/alokemajumder/Wazuh-MCP-Server/pkgs/container/wazuh-mcp-server)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.alokemajumder%2Fwazuh--mcp--server-6E56CF)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.alokemajumder/wazuh-mcp-server)
 [![Glama](https://glama.ai/mcp/servers/gensecaihq/Wazuh-MCP-Server/badges/score.svg)](https://glama.ai/mcp/servers/gensecaihq/Wazuh-MCP-Server)
 
 [Quick Start](#quick-start) · [Clients](#connecting-clients) · [Tools](#tools) · [Security](#security-model) · [Configuration](#configuration) · [Docs](#documentation) · [Changelog](CHANGELOG.md) · [Upgrading](UPGRADING.md)
@@ -50,7 +50,7 @@ What was checked, differences between versions, and the API permissions needed: 
 Requires Docker with Compose v2, Wazuh 4.8.0 – 4.14.11 or 5.0.0, and a Manager API user.
 
 ```bash
-git clone https://github.com/gensecaihq/Wazuh-MCP-Server.git
+git clone https://github.com/alokemajumder/Wazuh-MCP-Server.git
 cd Wazuh-MCP-Server
 cp .env.example .env
 ```
@@ -103,15 +103,15 @@ Compose publishes the port on `127.0.0.1` only. The server speaks plain HTTP; pu
 Multi-arch images (amd64, arm64) are published to GitHub Container Registry and can be pulled without logging in:
 
 ```bash
-docker pull ghcr.io/gensecaihq/wazuh-mcp-server:latest   # tracks main
-docker pull ghcr.io/gensecaihq/wazuh-mcp-server:5.2.3    # latest tagged release
+docker pull ghcr.io/alokemajumder/wazuh-mcp-server:latest   # tracks main
+docker pull ghcr.io/alokemajumder/wazuh-mcp-server:5.2.3    # latest tagged release
 ```
 
 `latest` is built from `main` and may include changes listed under *Unreleased* in the [changelog](CHANGELOG.md). Release images are tagged `5.2.3`, `5.2` and `v5.2.3` (4.3.0 and earlier have no `v`-prefixed tag). Upgrading from 4.x: read [UPGRADING.md](UPGRADING.md) first.
 
 ```bash
 docker run -d --name wazuh-mcp-server --env-file .env -e MCP_HOST=0.0.0.0 -e ENVIRONMENT=production \
-  -p 127.0.0.1:3000:3000 ghcr.io/gensecaihq/wazuh-mcp-server:latest
+  -p 127.0.0.1:3000:3000 ghcr.io/alokemajumder/wazuh-mcp-server:latest
 ```
 
 `MCP_HOST=0.0.0.0` is required inside a container because `.env.example` sets `MCP_HOST=127.0.0.1` for bare-metal installs. `-e` wins over `--env-file`, so `ENVIRONMENT=production` holds even if your `.env` sets another value.
@@ -311,13 +311,13 @@ src/wazuh_mcp_server/
 | [Wazuh Compatibility](WAZUH_COMPATIBILITY.md) | Supported Wazuh versions, differences between them, endpoints and permissions |
 | [Upgrading](UPGRADING.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) | Release notes and policies |
 
-Related project: [Wazuh Autopilot](https://github.com/gensecaihq/Wazuh-Autopilot) builds automated SOC workflows on top of this server.
+Related project: [Wazuh Autopilot](https://github.com/alokemajumder/Wazuh-Autopilot) builds automated SOC workflows on top of this server.
 
 ---
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Bugs, feature requests and questions go to [Issues](https://github.com/gensecaihq/Wazuh-MCP-Server/issues), and security reports to a private [security advisory](https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/new).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Bugs, feature requests and questions go to [Issues](https://github.com/alokemajumder/Wazuh-MCP-Server/issues), and security reports to a private [security advisory](https://github.com/alokemajumder/Wazuh-MCP-Server/security/advisories/new).
 
 ---
 

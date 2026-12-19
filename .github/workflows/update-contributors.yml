@@ -50,7 +50,7 @@ jobs:
           from collections import defaultdict
 
           GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN')
-          REPO = os.environ.get('GITHUB_REPOSITORY', 'gensecaihq/Wazuh-MCP-Server')
+          REPO = os.environ.get('GITHUB_REPOSITORY', 'alokemajumder/Wazuh-MCP-Server')
 
           headers = {
               'Authorization': f'token {GITHUB_TOKEN}',

@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [5.2.3] - 2026-12-19
 
-Listing in the official MCP Registry. No code or configuration changes.
+The repository moved to `alokemajumder/Wazuh-MCP-Server`, and release images to `ghcr.io/alokemajumder/wazuh-mcp-server`: change the image name when you upgrade ([UPGRADING.md](UPGRADING.md#upgrading-to-523)). No code or configuration changes.
+
+### Changed
+- **Image name.** Release images are pushed to `ghcr.io/alokemajumder/wazuh-mcp-server`. `ghcr.io/gensecaihq/wazuh-mcp-server` stays available and ends at 5.2.2. Links throughout the docs point at the new repository; GitHub redirects the old URLs.
 
 ### Added
-- **MCP Registry.** The server is published to [registry.modelcontextprotocol.io](https://registry.modelcontextprotocol.io) as `io.github.gensecaihq/wazuh-mcp-server`, pointing at the GHCR image. `server.json` describes the package; the image carries the `io.modelcontextprotocol.server.name` label the registry uses to verify ownership; `docker-publish.yml` publishes each release tag after its image is pushed, authenticated with GitHub OIDC.
+- **MCP Registry.** The server is published to [registry.modelcontextprotocol.io](https://registry.modelcontextprotocol.io) as `io.github.alokemajumder/wazuh-mcp-server`, pointing at the GHCR image. `server.json` describes the package; the image carries the `io.modelcontextprotocol.server.name` label the registry uses to verify ownership; `docker-publish.yml` publishes each release tag after its image is pushed, authenticated with GitHub OIDC.
 - **Scanning:** the project is enrolled in Anthropic OSS Scanner; `.oss-scanner/` holds its build, threat model and report guidelines.
 
 ## [5.2.2] - 2026-12-19

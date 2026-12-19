@@ -1,5 +1,15 @@
 # Upgrading
 
+## Upgrading to 5.2.3
+
+The repository moved to [alokemajumder/Wazuh-MCP-Server](https://github.com/alokemajumder/Wazuh-MCP-Server), and release images moved with it:
+
+```
+ghcr.io/alokemajumder/wazuh-mcp-server
+```
+
+`ghcr.io/gensecaihq/wazuh-mcp-server` stays available but stops at 5.2.2. Change the image name in your compose file, Kubernetes manifest or `docker run` command. Nothing else changes: configuration, ports and data are the same. GitHub redirects the old repository URL, so existing clones keep working; `git remote set-url origin https://github.com/alokemajumder/Wazuh-MCP-Server.git` updates them.
+
 ## Upgrading to 5.2.0
 
 Adds Wazuh 5.0.0 support; 4.8.0 – 4.14.11 still work. A new read tool, `get_agent_packages` (agents toolset), brings the catalogue to 56 tools. No configuration changes are required: the server reads the Wazuh version from the Manager.

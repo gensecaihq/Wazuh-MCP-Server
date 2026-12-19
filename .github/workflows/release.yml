@@ -106,7 +106,7 @@ jobs:
           echo "## Installation"
           echo '```bash'
           # OCI references must be lowercase; github.repository is mixed-case
-          # (gensecaihq/Wazuh-MCP-Server), so a raw interpolation here produced a
+          # (alokemajumder/Wazuh-MCP-Server), so a raw interpolation here produced a
           # pull command that Docker rejects outright.
           echo "docker pull ghcr.io/${IMAGE_NAME}:${VERSION}"
           echo '```'

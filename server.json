@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.gensecaihq/wazuh-mcp-server",
+  "name": "io.github.alokemajumder/wazuh-mcp-server",
   "title": "Wazuh MCP Server",
   "description": "Wazuh SIEM for MCP clients: alerts, vulnerabilities, compliance and active response.",
   "repository": {
-    "url": "https://github.com/gensecaihq/Wazuh-MCP-Server",
+    "url": "https://github.com/alokemajumder/Wazuh-MCP-Server",
     "source": "github"
   },
   "websiteUrl": "https://wazuhmcp.netlify.app/",
@@ -12,7 +12,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/gensecaihq/wazuh-mcp-server:5.2.3",
+      "identifier": "ghcr.io/alokemajumder/wazuh-mcp-server:5.2.3",
       "transport": {
         "type": "streamable-http",
         "url": "http://localhost:3000/mcp"
