@@ -14,19 +14,6 @@ import uvicorn
 # Add the src directory to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-# Configure logging (LOG_FORMAT=json for structured logs with correlation IDs).
-from wazuh_mcp_server.monitoring import configure_logging  # noqa: E402
-
-configure_logging(level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
-logger = logging.getLogger("wazuh_mcp_server.main")
-
-# Redact credentials on the root handler immediately, before any module logs — the app
-# lifespan re-applies this (idempotently) and also covers uvicorn's own handlers.
-from wazuh_mcp_server.security import install_log_sanitizer  # noqa: E402
-
-install_log_sanitizer()
-
-
 USAGE = """usage: python -m wazuh_mcp_server [-h | -V]
 
   -h, --help     Show this help and exit.
@@ -51,6 +38,16 @@ def main() -> None:
     if len(sys.argv) > 1:
         print(f"unknown argument(s): {' '.join(sys.argv[1:])}\n\n{USAGE}", end="", file=sys.stderr)
         sys.exit(2)
+
+    from wazuh_mcp_server.monitoring import configure_logging
+
+    configure_logging(level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    logger = logging.getLogger("wazuh_mcp_server.main")
+
+    # Redact credentials before importing the server. The app lifespan also covers uvicorn.
+    from wazuh_mcp_server.security import install_log_sanitizer
+
+    install_log_sanitizer()
     try:
         from wazuh_mcp_server.server import app
 

@@ -336,16 +336,22 @@ class TestEntryPoint:
         assert "-V, --version" in help_text
 
     @pytest.mark.parametrize("flag", ["-V", "--version"])
-    def test_version_without_configuration(self, monkeypatch, capsys, flag):
-        from wazuh_mcp_server import __main__ as entry
+    def test_version_without_configuration(self, flag):
+        import subprocess
+
         from wazuh_mcp_server import __version__
 
-        for key in list(os.environ):
-            if key.startswith("WAZUH_"):
-                monkeypatch.delenv(key)
-        monkeypatch.setattr(sys, "argv", ["wazuh_mcp_server", flag])
-        entry.main()
-        assert capsys.readouterr().out == f"Wazuh MCP Server {__version__}\n"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("WAZUH_")}
+        env["LOG_LEVEL"] = "BASIC_FORMAT"  # Fails if logging is configured before parsing flags.
+        result = subprocess.run(
+            [sys.executable, "-m", "wazuh_mcp_server", flag],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        assert result.stdout == f"Wazuh MCP Server {__version__}\n"
 
 
 class TestReadyWithRedis:
