@@ -14,20 +14,10 @@ import uvicorn
 # Add the src directory to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-# Configure logging (LOG_FORMAT=json for structured logs with correlation IDs).
-from wazuh_mcp_server.monitoring import configure_logging  # noqa: E402
+USAGE = """usage: python -m wazuh_mcp_server [-h | -V]
 
-configure_logging(level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
-logger = logging.getLogger("wazuh_mcp_server.main")
-
-# Redact credentials on the root handler immediately, before any module logs — the app
-# lifespan re-applies this (idempotently) and also covers uvicorn's own handlers.
-from wazuh_mcp_server.security import install_log_sanitizer  # noqa: E402
-
-install_log_sanitizer()
-
-
-USAGE = """usage: python -m wazuh_mcp_server
+  -h, --help     Show this help and exit.
+  -V, --version  Show the server version and exit.
 
 Starts the Wazuh MCP Server (Streamable HTTP on MCP_HOST:MCP_PORT, default 127.0.0.1:3000).
 All settings come from environment variables; see .env.example and docs/configuration.md.
@@ -40,9 +30,24 @@ def main() -> None:
     if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
         print(USAGE, end="")
         return
+    if len(sys.argv) == 2 and sys.argv[1] in ("-V", "--version"):
+        from wazuh_mcp_server import __version__
+
+        print(f"Wazuh MCP Server {__version__}")
+        return
     if len(sys.argv) > 1:
         print(f"unknown argument(s): {' '.join(sys.argv[1:])}\n\n{USAGE}", end="", file=sys.stderr)
         sys.exit(2)
+
+    from wazuh_mcp_server.monitoring import configure_logging
+
+    configure_logging(level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    logger = logging.getLogger("wazuh_mcp_server.main")
+
+    # Redact credentials before importing the server. The app lifespan also covers uvicorn.
+    from wazuh_mcp_server.security import install_log_sanitizer
+
+    install_log_sanitizer()
     try:
         from wazuh_mcp_server.server import app
 
