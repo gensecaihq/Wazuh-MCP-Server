@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or setup help
+    url: https://github.com/gensecaihq/Wazuh-MCP-Server/discussions/categories/q-a
+    about: Ask in Discussions. Include your Wazuh version, MCP client and the tool output.
+  - name: Show what you built
+    url: https://github.com/gensecaihq/Wazuh-MCP-Server/discussions/categories/show-and-tell
+    about: Share a workflow, prompt or deployment that works for you.
+  - name: Report a security vulnerability
+    url: https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/new
+    about: Report privately. Do not open a public issue. See SECURITY.md.
