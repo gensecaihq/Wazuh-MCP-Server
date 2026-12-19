@@ -13,7 +13,7 @@ The current release is 5.2.2. Fixes made after it are listed under "Unreleased" 
 
 ## Reporting a Vulnerability
 
-Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/new) ("Report a vulnerability" on the repository's Security tab). Do not open a public issue for security reports.
+Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/new) ("Report a vulnerability" on the repository's Security tab), or by email to [hello@alokemajumder.com](mailto:hello@alokemajumder.com). Do not open a public issue for security reports.
 
 Include what you can of the following:
 
