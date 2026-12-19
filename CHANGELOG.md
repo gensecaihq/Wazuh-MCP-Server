@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.3] - 2026-12-19
+
+Listing in the official MCP Registry. No code or configuration changes.
+
+### Added
+- **MCP Registry.** The server is published to [registry.modelcontextprotocol.io](https://registry.modelcontextprotocol.io) as `io.github.gensecaihq/wazuh-mcp-server`, pointing at the GHCR image. `server.json` describes the package; the image carries the `io.modelcontextprotocol.server.name` label the registry uses to verify ownership; `docker-publish.yml` publishes each release tag after its image is pushed, authenticated with GitHub OIDC.
+- **Scanning:** the project is enrolled in Anthropic OSS Scanner; `.oss-scanner/` holds its build, threat model and report guidelines.
+
 ## [5.2.2] - 2026-12-19
 
 Security release: fixes an unauthenticated denial of service. Upgrade if the server is reachable by untrusted clients. One new optional setting, `MCP_MAX_CONNECTIONS`.

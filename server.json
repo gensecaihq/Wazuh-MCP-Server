@@ -1,0 +1,42 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gensecaihq/wazuh-mcp-server",
+  "title": "Wazuh MCP Server",
+  "description": "Wazuh SIEM for MCP clients: alerts, vulnerabilities, compliance and active response.",
+  "repository": {
+    "url": "https://github.com/gensecaihq/Wazuh-MCP-Server",
+    "source": "github"
+  },
+  "websiteUrl": "https://wazuhmcp.netlify.app/",
+  "version": "5.2.3",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/gensecaihq/wazuh-mcp-server:5.2.3",
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://localhost:3000/mcp"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "-p",
+          "value": "127.0.0.1:3000:3000",
+          "description": "Publish the server's port on the loopback interface"
+        }
+      ],
+      "environmentVariables": [
+        {"name": "WAZUH_HOST", "description": "Wazuh Manager hostname or IP", "isRequired": true},
+        {"name": "WAZUH_USER", "description": "Wazuh Manager API user", "isRequired": true},
+        {"name": "WAZUH_PASS", "description": "Wazuh Manager API password", "isRequired": true, "isSecret": true},
+        {"name": "WAZUH_PORT", "description": "Wazuh Manager API port", "default": "55000"},
+        {"name": "WAZUH_VERIFY_SSL", "description": "Verify the Manager's TLS certificate", "default": "true", "choices": ["true", "false"]},
+        {"name": "WAZUH_INDEXER_HOST", "description": "Wazuh Indexer hostname or IP (needed for alerts and vulnerabilities, and for most tools on Wazuh 5.x)"},
+        {"name": "WAZUH_INDEXER_USER", "description": "Wazuh Indexer user"},
+        {"name": "WAZUH_INDEXER_PASS", "description": "Wazuh Indexer password", "isSecret": true},
+        {"name": "MCP_API_KEY", "description": "Client API key: wazuh_ followed by 43 URL-safe characters", "isRequired": true, "isSecret": true},
+        {"name": "AUTH_SECRET_KEY", "description": "Secret that signs tokens, at least 32 characters", "isRequired": true, "isSecret": true}
+      ]
+    }
+  ]
+}

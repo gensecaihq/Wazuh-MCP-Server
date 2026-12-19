@@ -15,6 +15,8 @@ Let your Agents or an MCP client — Claude, Open WebUI backed by a local model,
 [![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-6E56CF)](https://modelcontextprotocol.io/specification/2026-07-28)
 [![Wazuh 4.8.0–4.14.11 | 5.0.0](https://img.shields.io/badge/Wazuh-4.8.0–4.14.11%20%7C%205.0.0-005792?logo=wazuh&logoColor=white)](WAZUH_COMPATIBILITY.md)
 [![GHCR image](https://img.shields.io/badge/ghcr.io-image-2496ED?logo=docker&logoColor=white)](https://github.com/gensecaihq/Wazuh-MCP-Server/pkgs/container/wazuh-mcp-server)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.gensecaihq%2Fwazuh--mcp--server-6E56CF)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.gensecaihq/wazuh-mcp-server)
+[![Glama](https://glama.ai/mcp/servers/gensecaihq/Wazuh-MCP-Server/badges/score.svg)](https://glama.ai/mcp/servers/gensecaihq/Wazuh-MCP-Server)
 
 [Quick Start](#quick-start) · [Clients](#connecting-clients) · [Tools](#tools) · [Security](#security-model) · [Configuration](#configuration) · [Docs](#documentation) · [Changelog](CHANGELOG.md) · [Upgrading](UPGRADING.md)
 
@@ -102,10 +104,10 @@ Multi-arch images (amd64, arm64) are published to GitHub Container Registry and 
 
 ```bash
 docker pull ghcr.io/gensecaihq/wazuh-mcp-server:latest   # tracks main
-docker pull ghcr.io/gensecaihq/wazuh-mcp-server:5.2.2    # latest tagged release
+docker pull ghcr.io/gensecaihq/wazuh-mcp-server:5.2.3    # latest tagged release
 ```
 
-`latest` is built from `main` and may include changes listed under *Unreleased* in the [changelog](CHANGELOG.md). Release images are tagged `5.2.2`, `5.2` and `v5.2.2` (4.3.0 and earlier have no `v`-prefixed tag). Upgrading from 4.x: read [UPGRADING.md](UPGRADING.md) first.
+`latest` is built from `main` and may include changes listed under *Unreleased* in the [changelog](CHANGELOG.md). Release images are tagged `5.2.3`, `5.2` and `v5.2.3` (4.3.0 and earlier have no `v`-prefixed tag). Upgrading from 4.x: read [UPGRADING.md](UPGRADING.md) first.
 
 ```bash
 docker run -d --name wazuh-mcp-server --env-file .env -e MCP_HOST=0.0.0.0 -e ENVIRONMENT=production \
