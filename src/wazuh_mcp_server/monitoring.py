@@ -9,6 +9,7 @@ import contextvars
 import json
 import logging
 import os
+import re
 import sys
 import time
 import uuid
@@ -23,6 +24,8 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, Info
 from wazuh_mcp_server import __version__
 
 logger = logging.getLogger(__name__)
+
+_CORRELATION_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 # Context variable for request correlation ID
 correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("correlation_id", default="")
@@ -236,6 +239,10 @@ def setup_monitoring_middleware():
         """Monitoring middleware with correlation ID tracking."""
         # Extract or generate correlation ID
         correlation_id = request.headers.get("X-Correlation-ID") or request.headers.get("X-Request-ID")
+        # The id goes into every log record and back out in a response header: accept only a
+        # short token, otherwise generate one.
+        if correlation_id and not _CORRELATION_ID.fullmatch(correlation_id):
+            correlation_id = None
         correlation_id = set_correlation_id(correlation_id)
 
         # Record request start

@@ -61,6 +61,14 @@ def main() -> None:
         if log_level not in _uvicorn_levels:
             log_level = "info"
 
+        try:
+            max_connections = int(os.getenv("MCP_MAX_CONNECTIONS", "1000"))
+        except ValueError:
+            max_connections = 0
+        if max_connections < 1:
+            logger.error("MCP_MAX_CONNECTIONS must be a positive integer")
+            sys.exit(1)
+
         from wazuh_mcp_server import __version__
 
         logger.info(f"Starting Wazuh MCP Server v{__version__}")
@@ -85,6 +93,9 @@ def main() -> None:
             server_header=False,
             date_header=False,
             timeout_graceful_shutdown=20,
+            # Past this many open connections (event streams included) uvicorn answers 503, so
+            # idle or slow clients can't exhaust file descriptors and memory.
+            limit_concurrency=max_connections,
             # Explicit, or uvicorn reads WEB_CONCURRENCY (set by Heroku and other PaaS) itself
             # and refuses to start with an app object. State is per-process; see the startup warning.
             workers=1,

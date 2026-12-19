@@ -133,6 +133,10 @@ class PendingLogin:
 # DCR input the server supports; anything else is rejected rather than echoed back
 _DCR_GRANT_TYPES = {"authorization_code", "refresh_token"}
 _DCR_AUTH_METHODS = {"none", "client_secret_post", "client_secret_basic"}
+_DCR_MAX_NAME = 256
+_DCR_MAX_REDIRECT_URIS = 10
+_DCR_MAX_URI = 2048
+_DCR_MAX_SCOPE = 512
 
 
 class OAuthManager:
@@ -267,11 +271,35 @@ class OAuthManager:
             # Startup refuses DCR with an IdP; this keeps a hand-built config from reopening it.
             raise ValueError("Dynamic client registration is disabled")
 
+        if not isinstance(request_data, dict):
+            raise ValueError("registration request must be a JSON object")
+        # Registration is unauthenticated and every client is kept in memory: bound each field.
         client_name = request_data.get("client_name", "Unknown Client")
+        if not isinstance(client_name, str) or len(client_name) > _DCR_MAX_NAME:
+            raise ValueError(f"client_name must be a string of at most {_DCR_MAX_NAME} characters")
         redirect_uris = request_data.get("redirect_uris", [])
 
         if not redirect_uris:
             raise ValueError("redirect_uris is required")
+        if (
+            not isinstance(redirect_uris, list)
+            or len(redirect_uris) > _DCR_MAX_REDIRECT_URIS
+            or not all(isinstance(u, str) and len(u) <= _DCR_MAX_URI for u in redirect_uris)
+        ):
+            raise ValueError(
+                f"redirect_uris must be a list of at most {_DCR_MAX_REDIRECT_URIS} URIs "
+                f"of at most {_DCR_MAX_URI} characters"
+            )
+        scope = request_data.get("scope", "wazuh:read wazuh:write")
+        if not isinstance(scope, str) or len(scope) > _DCR_MAX_SCOPE:
+            raise ValueError(f"scope must be a string of at most {_DCR_MAX_SCOPE} characters")
+        response_types = request_data.get("response_types", ["code"])
+        if (
+            not isinstance(response_types, list)
+            or len(response_types) > 4
+            or not all(isinstance(t, str) and len(t) <= 32 for t in response_types)
+        ):
+            raise ValueError("response_types must be a short list of response types")
 
         # Validate redirect URIs: https only (http allowed for loopback dev), no fragments.
         for uri in redirect_uris:
@@ -296,8 +324,8 @@ class OAuthManager:
             client_name=client_name,
             redirect_uris=redirect_uris,
             grant_types=grant_types,
-            response_types=request_data.get("response_types", ["code"]),
-            scope=request_data.get("scope", "wazuh:read wazuh:write"),
+            response_types=response_types,
+            scope=scope,
             token_endpoint_auth_method=auth_method,
         )
 

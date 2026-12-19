@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.2] - 2026-12-19
+
+Security release: fixes an unauthenticated denial of service. Upgrade if the server is reachable by untrusted clients. One new optional setting, `MCP_MAX_CONNECTIONS`.
+
+### Security
+- **Unauthenticated denial of service through slow regular expressions** ([GHSA-cmrq-72r4-6g34](https://github.com/gensecaihq/Wazuh-MCP-Server/security/advisories/GHSA-cmrq-72r4-6g34), reported by [@markeclaudio](https://github.com/markeclaudio)). The request filter's command-injection pattern and the log redaction patterns for URL credentials and bare JWTs took time quadratic in the input. They run on the event loop before authentication, so one long request path or body stalled every request, `/health` included, for seconds to minutes. The patterns are now bounded and run in linear time, log strings are cut to 8192 characters before redaction, and regression tests time each pattern on 200 KB of adversarial input.
+- Limits on unauthenticated and long-lived requests, from the same report: bodies on `/auth/*` and `/oauth/*` are capped at 16 KiB; a request body must arrive within 30 seconds (`408`); open connections are capped by `MCP_MAX_CONNECTIONS` (default 1000); a client may hold at most 10 `GET /mcp` event streams, and a stream closes when its token or session expires; each request in a JSON-RPC batch counts against the rate limit; Dynamic Client Registration bounds the size and type of every field; `X-Correlation-ID` must be a short token.
+
 ## [5.2.1] - 2026-12-19
 
 Bug fixes; no configuration changes. If you set up active response on 5.x with 5.2.0, see the request-stream template entry below.

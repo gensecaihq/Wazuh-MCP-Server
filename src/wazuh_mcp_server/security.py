@@ -4,6 +4,7 @@ Production security hardening and edge case handling for Wazuh MCP Server
 Implements comprehensive security measures and error handling
 """
 
+import asyncio
 import ipaddress
 import logging
 import os
@@ -765,13 +766,16 @@ def validate_batch_items(items: List[Any], max_batch_size: int = 100) -> List[Di
     return validated
 
 
-# Sensitive data patterns for log sanitization
+# Sensitive data patterns for log sanitization. They run on every log record, including the
+# access log of unauthenticated requests, so none may backtrack more than a bounded distance
+# from each start position (GHSA-cmrq-72r4-6g34): quantifiers that scan a run are bounded, or
+# a lookbehind lets a match start only at the beginning of a run.
 # Order matters: URL credentials and `bearer <token>` are redacted before the
 # label-based rules so the token after an `Authorization:` label is caught by the
 # bearer rule instead of being left behind when the label rule stops at whitespace.
 SENSITIVE_PATTERNS = [
     # user:pass@ embedded in a URL (e.g. https://admin:s3cret@indexer:9200)
-    (r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s:/@]+:[^\s@/]+@", r"\1[REDACTED]@"),
+    (r"([a-zA-Z][a-zA-Z0-9+.-]{0,31}://)[^\s:/@]{1,256}:[^\s@/]{1,256}@", r"\1[REDACTED]@"),
     (r"(bearer\s+)[a-zA-Z0-9._~+/=-]+", r"\1[REDACTED]"),
     # `Basic <base64(user:pass)>` — how the Wazuh Manager client authenticates, so the
     # single most likely credential to appear in a header/exception dump. Redact before the
@@ -785,7 +789,7 @@ SENSITIVE_PATTERNS = [
     (r"wst_[a-zA-Z0-9_-]+", "wst_[REDACTED]"),
     (r"wazuh_[a-zA-Z0-9_-]{40,}", "wazuh_[REDACTED]"),
     # A bare JWT (no Bearer prefix), e.g. a token echoed in an exception or a tool argument
-    (r"eyJ[a-zA-Z0-9_-]{8,}\.eyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]+", "[REDACTED_JWT]"),
+    (r"(?<![a-zA-Z0-9_-])eyJ[a-zA-Z0-9_-]{8,}\.eyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]+", "[REDACTED_JWT]"),
 ]
 
 # Attributes every LogRecord has; anything else arrived via `extra=` (the JSON formatter
@@ -793,21 +797,20 @@ SENSITIVE_PATTERNS = [
 _STANDARD_LOG_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", (), None))) | {"message", "asctime"}
 
 
+_COMPILED_SENSITIVE_PATTERNS = [(re.compile(p, re.IGNORECASE), r) for p, r in SENSITIVE_PATTERNS]
+
+# Longest string a log record keeps. Request paths, headers and tool arguments end up in log
+# records, and nothing an operator needs is longer.
+MAX_LOG_STRING = 8192
+
+
 def sanitize_log_message(message: str) -> str:
-    """
-    Sanitize log messages to remove sensitive data.
-
-    Args:
-        message: The log message to sanitize
-
-    Returns:
-        Sanitized message with sensitive data redacted
-    """
-    import re
-
+    """Redact credentials from a log string, cutting it to MAX_LOG_STRING characters first."""
     result = message
-    for pattern, replacement in SENSITIVE_PATTERNS:
-        result = re.sub(pattern, replacement, result, flags=re.IGNORECASE)
+    if len(result) > MAX_LOG_STRING:
+        result = f"{result[:MAX_LOG_STRING]}...[{len(result) - MAX_LOG_STRING} more characters]"
+    for pattern, replacement in _COMPILED_SENSITIVE_PATTERNS:
+        result = pattern.sub(replacement, result)
     return result
 
 
@@ -1024,8 +1027,10 @@ class SecurityValidator:
             re.compile(r"(?i)(<script|javascript:|onload=|onerror=)"),
             # Path traversal
             re.compile(r"(\.\./|\.\.\\|%2e%2e)"),
-            # Command injection (require shell context, not bare chars)
-            re.compile(r"(;\s*\w+\s|`[^`]+`|\$\([^)]+\)|\$\{[^}]+\})"),
+            # Command injection (require shell context, not bare chars). Bounded, and a $( or ${
+            # scan stops at the next $, so input without a closing bracket can't make the scan
+            # quadratic (GHSA-cmrq-72r4-6g34).
+            re.compile(r"(;\s{0,16}\w{1,64}\s|`[^`]{1,256}`|\$\([^)$]{1,256}\)|\$\{[^}$]{1,256}\})"),
         ]
         self.max_payload_size = self.MAX_PAYLOAD_SIZE
 
@@ -1109,6 +1114,15 @@ RATE_LIMIT_SELF_LIMITED_PATHS = frozenset({"/", "/mcp", "/sse", "/messages"})
 # scanning still apply.
 JSONRPC_BODY_SCAN_EXEMPT_PATHS = frozenset({"/", "/mcp", "/messages"})
 
+# Sign-in and OAuth endpoints take a few form fields or a small JSON object; they are
+# unauthenticated, so they get a much smaller body limit than the MCP endpoint.
+SMALL_BODY_PATH_PREFIXES = ("/auth/", "/oauth/")
+SMALL_BODY_MAX_SIZE = 16 * 1024
+
+# A client must finish sending its body within this time. Without it, an unauthenticated
+# client can hold a connection and up to the body limit in memory by sending slowly.
+BODY_READ_TIMEOUT_SECONDS = 30
+
 
 class SecurityManager:
     """Centralized security management."""
@@ -1183,6 +1197,8 @@ class SecurityManager:
         # Content-Length precheck: reject an oversized body BEFORE buffering it, so
         # an unauthenticated client can't OOM the process with a multi-GB upload.
         max_size = self.validator.max_payload_size
+        if path.startswith(SMALL_BODY_PATH_PREFIXES):
+            max_size = SMALL_BODY_MAX_SIZE
         if request.method in ("POST", "PUT", "PATCH"):
             content_length = request.headers.get("content-length")
             if content_length is not None:
@@ -1199,14 +1215,17 @@ class SecurityManager:
                 # Stream with a running cap: a chunked upload has no Content-Length, and
                 # request.body() would buffer all of it before the size check.
                 chunks, received = [], 0
-                async for chunk in request.stream():
-                    received += len(chunk)
-                    if received > max_size:
-                        raise HTTPException(status_code=413, detail="Payload too large")
-                    chunks.append(chunk)
+                async with asyncio.timeout(BODY_READ_TIMEOUT_SECONDS):
+                    async for chunk in request.stream():
+                        received += len(chunk)
+                        if received > max_size:
+                            raise HTTPException(status_code=413, detail="Payload too large")
+                        chunks.append(chunk)
                 raw = b"".join(chunks)
                 request._body = raw  # Starlette replays a cached _body to the endpoint
                 body = raw.decode("utf-8") if raw else None
+            except TimeoutError:
+                raise HTTPException(status_code=408, detail="Request body not received in time")
             except (UnicodeDecodeError, RuntimeError) as e:
                 logger.debug(f"Failed to read request body: {e}")
                 body = None

@@ -82,6 +82,7 @@ The Indexer is required for alert search, alert aggregation, vulnerability tools
 | `MCP_PORT` | `3000` | Listen port (1–65535). Plain HTTP only; terminate TLS at a reverse proxy. Pinned to `3000` inside the Compose container |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. `WARN` is accepted as `WARNING`. Unrecognised values fall back to `INFO` |
 | `LOG_FORMAT` | `text` | `json` writes one JSON object per line, including the request correlation ID and any structured fields. Any other value selects text |
+| `MCP_MAX_CONNECTIONS` | `1000` | Open connections the server accepts (positive integer), event streams included. Past it, new connections get `503`. A client may hold at most 10 `GET /mcp` event streams at once; an 11th gets `429`. A stream closes when its token or session expires |
 | `MAX_MEMORY_MB` | `512` | Memory ceiling in MiB (minimum 64). Once the process RSS exceeds it, every request except `/health`, `/ready` and `/metrics` gets `503 Server overloaded`, and `/ready` reports `memory: over_limit`. Memory is sampled at most every 30 s |
 | `WEB_CONCURRENCY`, `UVICORN_WORKERS`, `GUNICORN_WORKERS` | *(none)* | Not used to start workers. The server always runs a single process. A value above 1 only logs a warning, because token revocation, OAuth state and rate limits are held in each process |
 
@@ -132,7 +133,7 @@ Because the hash depends on `AUTH_SECRET_KEY`, changing the secret invalidates e
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `OAUTH_ISSUER_URL` | derived from the request | Public base URL of the server, for example `https://mcp.example.com`. When unset, the issuer is built from the request. `X-Forwarded-Proto`/`X-Forwarded-Host` are honoured only from loopback or a `TRUSTED_PROXIES` address. The server logs a warning when this is unset in production |
-| `OAUTH_ENABLE_DCR` | `false` | *Strict.* Enables Dynamic Client Registration at `POST /oauth/register`. The endpoint is unauthenticated. When disabled it returns `400`. Refused at startup together with `OAUTH_IDP_ISSUER`: identity-provider sign-in has no consent step, so a self-registered client could receive other users' authorization codes. When 1000 clients are registered, clients without a live code or token are dropped, oldest first |
+| `OAUTH_ENABLE_DCR` | `false` | *Strict.* Enables Dynamic Client Registration at `POST /oauth/register`. The endpoint is unauthenticated. When disabled it returns `400`. Refused at startup together with `OAUTH_IDP_ISSUER`: identity-provider sign-in has no consent step, so a self-registered client could receive other users' authorization codes. When 1000 clients are registered, clients without a live code or token are dropped, oldest first. `client_name` is limited to 256 characters, `redirect_uris` to 10 URIs of 2048 characters, `scope` to 512 characters |
 | `OAUTH_ACCESS_TOKEN_TTL` | `3600` | Access-token lifetime in seconds (positive integer) |
 | `OAUTH_REFRESH_TOKEN_TTL` | `86400` | Refresh-token lifetime in seconds (positive integer) |
 | `OAUTH_AUTHORIZATION_CODE_TTL` | `600` | Authorization-code lifetime in seconds (positive integer) |
@@ -175,7 +176,9 @@ The `OAUTH_IDP_*` settings are validated at startup whenever `OAUTH_IDP_ISSUER` 
 | `RATE_LIMIT_REQUESTS` | `100` | Requests per window, per client IP (positive integer), for every route except `/mcp`, `/`, `/sse` and the probes, for example `/auth/token` and `/oauth/*` |
 | `RATE_LIMIT_WINDOW` | `60` | Window for `RATE_LIMIT_REQUESTS`, in seconds (1–86400) |
 
-`/mcp` and `/` apply `RATE_LIMIT_REQUESTS` per `RATE_LIMIT_WINDOW` to each authenticated principal and client IP; other routes apply it per client IP. Failed authentication attempts count against a per-IP bucket of the same size. Over-limit requests get `429 Rate limit exceeded` with a `Retry-After` header. `/health`, `/ready` and `/metrics` are never rate limited.
+`/mcp` and `/` apply `RATE_LIMIT_REQUESTS` per `RATE_LIMIT_WINDOW` to each authenticated principal and client IP; other routes apply it per client IP. Failed authentication attempts count against a per-IP bucket of the same size. Over-limit requests get `429 Rate limit exceeded` with a `Retry-After` header. Each request in a JSON-RPC batch counts against the limit. `/health`, `/ready` and `/metrics` are never rate limited.
+
+Request bodies are limited to 1 MiB, and to 16 KiB on `/auth/*` and `/oauth/*`. A body must arrive within 30 seconds, otherwise the request gets `408`. An `X-Correlation-ID` or `X-Request-ID` header is echoed back only if it is 1–64 letters, digits, `_`, `.` or `-`; otherwise the server generates one. Log records keep at most 8192 characters of any one string.
 
 ### Operational endpoints
 
@@ -306,7 +309,7 @@ These are read by Docker Compose when it expands `compose.yml`, from the shell o
 | `MCP_BIND` | `127.0.0.1` | Host interface the port is published on. The loopback default assumes a reverse proxy on the same host. Set `0.0.0.0` only on a trusted network |
 | `MCP_PORT` | `3000` | Host port. The container always listens on 3000 |
 | `AUTH_MODE` | `bearer` | Passed through to the container |
-| `VERSION` | `5.2.1` | Image tag (`wazuh-main-server:<VERSION>`) and build argument |
+| `VERSION` | `5.2.2` | Image tag (`wazuh-main-server:<VERSION>`) and build argument |
 | `PYTHON_VERSION` | `3.13` | Base image Python version |
 
 The local LLM stack (`compose.local-llm.yml`) has its own variables (`VLLM_*`, `WEBUI_SECRET_KEY`, `HF_TOKEN`, and others); see [Local LLMs](LOCAL_LLM.md).

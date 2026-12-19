@@ -4092,7 +4092,27 @@ async def handle_modern_request(
     return JSONResponse(content=payload, headers=response_headers)
 
 
-async def generate_sse_events(session: MCPSession, event_id_counter: int = 0, track_connection: bool = False):
+# Open GET /mcp event streams per rate-limit key (principal and client IP). Each one holds a
+# connection for as long as the client wants; without a cap one client could hold them all.
+MAX_SSE_STREAMS_PER_CLIENT = 10
+_sse_streams: Dict[str, int] = {}
+
+
+async def _sse_stream_still_authorized(session: MCPSession, auth_token: Any) -> bool:
+    """False once the stream's token has expired or its session is gone or expired."""
+    if auth_token is not None and hasattr(auth_token, "is_valid") and not auth_token.is_valid():
+        return False
+    stored = await sessions.get(session.session_id)
+    return stored is not None and not stored.is_expired()
+
+
+async def generate_sse_events(
+    session: MCPSession,
+    event_id_counter: int = 0,
+    track_connection: bool = False,
+    stream_key: Optional[str] = None,
+    auth_token: Any = None,
+):
     """
     Generate Server-Sent Events for MCP Streamable HTTP transport.
 
@@ -4105,6 +4125,8 @@ async def generate_sse_events(session: MCPSession, event_id_counter: int = 0, tr
         session: The MCP session
         event_id_counter: Starting event ID
         track_connection: If True, decrement ACTIVE_CONNECTIONS when stream ends
+        stream_key: The _sse_streams entry to release when the stream ends
+        auth_token: The stream is closed once this token expires
     """
     # Event ids must be unique across every stream of a session (spec), so prefix them with a
     # per-stream id instead of restarting at 1 on each GET.
@@ -4122,12 +4144,21 @@ async def generate_sse_events(session: MCPSession, event_id_counter: int = 0, tr
         # notifications/session|capabilities|ping messages aren't MCP methods.
         while True:
             await asyncio.sleep(30)
+            if not await _sse_stream_still_authorized(session, auth_token):
+                logger.debug(f"Closing SSE stream for session {session.session_id}: token or session expired")
+                return
             yield ": keepalive\n\n"
     except (asyncio.CancelledError, GeneratorExit):
         logger.debug(f"SSE connection closed for session {session.session_id}")
     finally:
         if track_connection:
             ACTIVE_CONNECTIONS.dec()
+        if stream_key is not None:
+            remaining = _sse_streams.get(stream_key, 1) - 1
+            if remaining > 0:
+                _sse_streams[stream_key] = remaining
+            else:
+                _sse_streams.pop(stream_key, None)
 
 
 def is_json_rpc_notification(message: Dict[str, Any]) -> bool:
@@ -4301,10 +4332,17 @@ async def mcp_streamable_http_endpoint(
         if request.method == "GET":
             # Per spec: server MUST return text/event-stream OR HTTP 405
             if accept and "text/event-stream" in accept:
+                stream_key = _rate_limit_key(request, auth_token)
+                if _sse_streams.get(stream_key, 0) >= MAX_SSE_STREAMS_PER_CLIENT:
+                    raise HTTPException(
+                        status_code=429,
+                        detail=f"Too many open event streams (max {MAX_SSE_STREAMS_PER_CLIENT} per client)",
+                    )
+                _sse_streams[stream_key] = _sse_streams.get(stream_key, 0) + 1
                 # track_connection=True: decrement happens when stream closes
                 _sse_returned = True
                 response = StreamingResponse(
-                    generate_sse_events(session, track_connection=True),
+                    generate_sse_events(session, track_connection=True, stream_key=stream_key, auth_token=auth_token),
                     media_type="text/event-stream",
                     headers={**response_headers, "Cache-Control": "no-cache", "Connection": "keep-alive"},
                 )
@@ -4352,6 +4390,19 @@ async def mcp_streamable_http_endpoint(
                             params = item.get("params", {})
                             await process_mcp_notification(method, params, session)
                     return Response(status_code=202, headers=response_headers)
+
+                # The rate limiter counted this POST once; charge it for each further request
+                # in the batch, so a batch can't run up to MAX_BATCH_SIZE calls for the price of one.
+                n_requests = sum(
+                    1
+                    for item in body
+                    if not (isinstance(item, dict) and (is_json_rpc_notification(item) or is_json_rpc_response(item)))
+                )
+                limit_key = _rate_limit_key(request, auth_token)
+                for _ in range(n_requests - 1):
+                    allowed, retry_after = rate_limiter.is_allowed(limit_key)
+                    if not allowed:
+                        raise _rate_limited_response(retry_after)
 
                 # Process requests in batch
                 responses = []
