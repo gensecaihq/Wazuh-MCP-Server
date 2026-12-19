@@ -38,7 +38,7 @@ def print_header():
     """Print deployment header"""
     print(f"{Colors.CYAN}{'=' * 70}{Colors.NC}")
     print(f"{Colors.CYAN}   WAZUH MCP REMOTE SERVER - PRODUCTION DEPLOYMENT{Colors.NC}")
-    print(f"{Colors.CYAN}   Version: 5.2.3 | OS-Agnostic Docker Deployment{Colors.NC}")
+    print(f"{Colors.CYAN}   Version: 5.2.4 | OS-Agnostic Docker Deployment{Colors.NC}")
     print(f"{Colors.CYAN}{'=' * 70}{Colors.NC}\n")
 
 
@@ -228,7 +228,7 @@ def build_and_deploy():
 
     # Set build metadata
     os.environ['BUILD_DATE'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    os.environ['VERSION'] = os.environ.get('VERSION', '5.2.3')
+    os.environ['VERSION'] = os.environ.get('VERSION', '5.2.4')
     os.environ['PYTHON_VERSION'] = os.environ.get('PYTHON_VERSION', '3.13')
 
     # Build with Docker Compose

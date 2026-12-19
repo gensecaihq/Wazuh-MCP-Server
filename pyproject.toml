@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wazuh-mcp-server"
-version = "5.2.3"
-description = "Production-grade MCP remote server for Wazuh SIEM integration with SSE transport"
+version = "5.2.4"
+description = "MCP server for Wazuh SIEM/XDR: alerts, vulnerabilities, compliance, threat hunting and active response over Streamable HTTP"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [
-    {name = "Wazuh MCP Server Project", email = "info@wazuh-mcp-server.org"}
+    {name = "Aloke Majumder", email = "hello@alokemajumder.com"}
 ]
-keywords = ["wazuh", "security", "mcp", "sse", "siem", "remote-server"]
+keywords = ["wazuh", "security", "mcp", "model-context-protocol", "siem", "xdr", "soc", "streamable-http"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -64,10 +64,15 @@ dev = [
     "gcf-python==2.8.0",
 ]
 
+[project.scripts]
+wazuh-mcp-server = "wazuh_mcp_server.__main__:main"
+
 [project.urls]
 Homepage = "https://github.com/alokemajumder/Wazuh-MCP-Server"
 Repository = "https://github.com/alokemajumder/Wazuh-MCP-Server"
 "Bug Tracker" = "https://github.com/alokemajumder/Wazuh-MCP-Server/issues"
+Documentation = "https://github.com/alokemajumder/Wazuh-MCP-Server/tree/main/docs"
+Changelog = "https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

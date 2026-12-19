@@ -8,11 +8,11 @@
     "source": "github"
   },
   "websiteUrl": "https://wazuhmcp.netlify.app/",
-  "version": "5.2.3",
+  "version": "5.2.4",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/alokemajumder/wazuh-mcp-server:5.2.3",
+      "identifier": "ghcr.io/alokemajumder/wazuh-mcp-server:5.2.4",
       "transport": {
         "type": "streamable-http",
         "url": "http://localhost:3000/mcp"
