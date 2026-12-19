@@ -35,7 +35,7 @@ If applicable, add screenshots to help explain your problem.
  - Version [e.g. 22]
 
 **Versions**
- - Wazuh MCP Server: [e.g. 5.2.3]
+ - Wazuh MCP Server: [e.g. 5.2.4]
  - Wazuh Manager / Indexer / affected agents: [e.g. 4.14.11 or 5.0.0; supported: 4.8.0 – 4.14.11, 5.0.0]
 
 **Additional context**

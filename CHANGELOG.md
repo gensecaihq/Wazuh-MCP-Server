@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.4] - 2026-12-19
+
+First release on PyPI. No changes to the server's behaviour or configuration.
+
+### Added
+- **PyPI package.** `pip install wazuh-mcp-server` (or `uvx wazuh-mcp-server`) installs a `wazuh-mcp-server` command; `python -m wazuh_mcp_server` still works. Releases are uploaded by `release.yml` with PyPI trusted publishing.
+
+### Fixed
+- Package metadata: the description no longer mentions the removed SSE transport, the author contact is a working address, and the project links include the docs and changelog.
+- README links are absolute, so they also work on the PyPI project page.
+
 ## [5.2.3] - 2026-12-19
 
 The repository moved to `alokemajumder/Wazuh-MCP-Server`, and release images to `ghcr.io/alokemajumder/wazuh-mcp-server`: change the image name when you upgrade ([UPGRADING.md](UPGRADING.md#upgrading-to-523)). No code or configuration changes.
