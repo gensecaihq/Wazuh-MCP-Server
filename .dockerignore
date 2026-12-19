@@ -58,14 +58,12 @@ env/
 ehthumbs.db
 Thumbs.db
 
-# Documentation and examples (not needed in container)
-docs/
+# docs/, *.md, tests/, evals/ and tools/ stay in the context: the production Dockerfile copies only
+# requirements.txt, src/ and .env.example, and the OSS Scanner image
+# (.oss-scanner/Dockerfile) needs the tests and the security docs.
 examples/
-*.md
-!README.md
 
-# Test files and coverage
-tests/
+# Coverage and test caches
 .coverage
 .pytest_cache/
 .tox/
@@ -80,10 +78,8 @@ tmp/
 temp/
 .tmp/
 
-# Not needed in the image (it copies only requirements.txt and src/)
+# Not needed in either image
 compose.*.yml
-evals/
-tools/
 deploy.py
 deploy.bat
 
